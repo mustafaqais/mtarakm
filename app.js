@@ -668,53 +668,199 @@ async function renderHighResReadingSheetBlob(recordData) {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(bgImg, 0, 0, canvasW, canvasH);
 
-    const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
+    const pad = Math.round(5 * exportScale);
     const dateStr = String(d.date || getActiveShiftDateKey());
+    const grids = Array.isArray(d.grids) ? d.grids : [];
+    const strats = Array.isArray(d.strats) ? d.strats : [];
+    const flows = Array.isArray(d.flows) ? d.flows : [];
+    const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
 
-    BOX_KEYS.forEach(key => {
-        const cfg = sheetBoxLayout[key];
-        const baseX = (cfg.x / 100) * canvasW;
-        const baseY = (cfg.y / 100) * canvasH;
+    // 1. بوكس التاريخ
+    {
+        const cfg = sheetBoxLayout.dateShift;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
+        const fSize = Math.round((cfg.fontSize || 11) * exportScale);
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(`Date: ${dateStr}`, x + pad, y + pad);
+        ctx.restore();
+    }
+
+    // 2. بوكس القراءات (جدول 12 صف)
+    {
+        const cfg = sheetBoxLayout.readings;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
+        const fSize = Math.round((cfg.fontSize || 11) * exportScale);
+        const tableW = Math.round(canvasW * 0.92);
+        const colW = tableW / 4;
+        const rowH = Math.round(fSize * 2.05);
+
+        const drawRow = (rowIdx, cells, isHeader = false) => {
+            const ry = y + rowIdx * rowH;
+            const pal = HOUR_ROW_PALETTE[rowIdx % HOUR_ROW_PALETTE.length];
+            cells.forEach((txt, cIdx) => {
+                const cx = x + cIdx * colW;
+                ctx.fillStyle = isHeader ? '#0f172a' : (cIdx === 0 ? pal.timeBg : pal.bg);
+                drawRoundedRectCanvas(ctx, cx, ry, colW - 2, rowH - 2, 4);
+                ctx.fill();
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = Math.max(1, exportScale * 0.6);
+                ctx.stroke();
+
+                ctx.save();
+                ctx.direction = 'ltr';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.fillStyle = isHeader ? '#ffffff' : '#0f172a';
+                ctx.fillText(String(txt || '-'), cx + colW / 2, ry + rowH / 2);
+                ctx.restore();
+            });
+        };
+
+        drawRow(0, ['TIME', 'GRID', 'STRAT', 'FLOW'], true);
+        hours.forEach((h, i) => {
+            drawRow(i + 1, [h, grids[i] || '-', strats[i] || '-', flows[i] || '-'], false);
+        });
+    }
+
+    // 3. بوكس الخطوط والسولارات (خلفية رصاصي فاتح + فراغ واضح بين Solar A و Solar B)
+    {
+        const cfg = sheetBoxLayout.equipment;
+        let x = (cfg.x / 100) * canvasW;
+        let y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 10) * exportScale);
-        const pad = Math.round(5 * exportScale);
+        const boxW = Math.round(canvasW * 0.52);
+        const lineH = Math.round(fSize * 1.45);
+
+        const drawStatusTag = (label, isOn, curY) => {
+            ctx.save();
+            ctx.direction = 'ltr';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+            ctx.fillStyle = '#0f172a';
+            ctx.fillText(`${label}: `, x + pad, curY);
+
+            const statusText = isOn ? 'بالعمل' : 'متوقفة';
+            const badgeW = Math.round(fSize * 4.4);
+            const badgeH = Math.round(fSize * 1.35);
+            const badgeX = x + boxW - badgeW - pad;
+
+            ctx.fillStyle = isOn ? '#dcfce7' : '#fee2e2';
+            drawRoundedRectCanvas(ctx, badgeX, curY - 2, badgeW, badgeH, 6);
+            ctx.fill();
+            ctx.strokeStyle = isOn ? '#22c55e' : '#ef4444';
+            ctx.lineWidth = Math.max(1, exportScale * 0.8);
+            ctx.stroke();
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = isOn ? '#15803d' : '#b91c1c';
+            ctx.font = `800 ${Math.round(fSize * 0.88)}px 'Cairo', sans-serif`;
+            ctx.fillText(statusText, badgeX + badgeW / 2, curY - 2 + badgeH / 2);
+            ctx.restore();
+        };
+
+        drawStatusTag('Qutry Compressor', d.qutry === 'on', y);
+        y += lineH;
+
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(`National Line: ${d.national || '-'}`, x + pad, y);
+        y += lineH;
+        ctx.fillText(`Iranian Line: ${d.iranian || '-'}`, x + pad, y);
+        ctx.restore();
+        y += Math.round(lineH * 1.2);
+
+        const drawSolarBlock = (title, solarObj) => {
+            const isOn = Boolean(solarObj && solarObj.state === 'on');
+            const suc = (solarObj && solarObj.suc) ? solarObj.suc : '-';
+            const dis = (solarObj && solarObj.dis) ? solarObj.dis : '-';
+            const blockH = isOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
+
+            ctx.fillStyle = '#f1f5f9';
+            drawRoundedRectCanvas(ctx, x, y, boxW, blockH, 8);
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = Math.max(1, exportScale * 0.8);
+            ctx.stroke();
+
+            drawStatusTag(title, isOn, y + pad);
+            if (isOn) {
+                ctx.save();
+                ctx.direction = 'ltr';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.font = `700 ${Math.round(fSize * 0.92)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.fillStyle = '#334155';
+                ctx.fillText(`Suction: ${suc}`, x + pad * 2, y + pad + lineH);
+                ctx.fillText(`Discharge: ${dis}`, x + pad * 2, y + pad + lineH * 2);
+                ctx.restore();
+            }
+
+            y += blockH + Math.round(14 * exportScale);
+        };
+
+        drawSolarBlock('Solar A', d.solarA);
+        drawSolarBlock('Solar B', d.solarB);
+    }
+
+    // 4. بوكس النتائج الحسابية
+    {
+        const cfg = sheetBoxLayout.results;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
+        const fSize = Math.round((cfg.fontSize || 11.5) * exportScale);
         const lineH = Math.round(fSize * 1.38);
 
-        if (key === 'dateShift') {
-            ctx.save();
-            ctx.direction = 'ltr';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            ctx.fillStyle = '#0f172a';
-            ctx.fillText(`Date: ${dateStr}`, baseX + pad, baseY + pad + lineH / 2);
-            ctx.restore();
-        } else if (key === 'results') {
-            ctx.save();
-            ctx.direction = 'ltr';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            ctx.fillStyle = '#15803d';
-            ctx.fillText(`TOTAL: ${formatTotalWithUnit(d.total)}`, baseX + pad, baseY + pad + lineH / 2);
-            ctx.fillText(`${formatMmscfWithUnit(d.m3day)}`, baseX + pad, baseY + pad + lineH * 1.5);
-            ctx.restore();
-        } else if (key === 'notes') {
-            const noteBoxW = Math.round(canvasW * 0.42);
-            ctx.save();
-            ctx.direction = 'rtl';
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-            ctx.font = `900 ${fSize}px 'Cairo', sans-serif`;
-            ctx.fillStyle = '#0f172a';
-            ctx.fillText('الملاحظات:', baseX + noteBoxW - pad, baseY + pad + lineH / 2);
-            ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
-            const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 2);
-            lines.forEach((lineText, idx) => {
-                ctx.fillText(lineText, baseX + noteBoxW - pad, baseY + pad + (idx + 1.5) * lineH);
-            });
-            ctx.restore();
-        }
-    });
+        ctx.save();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+        ctx.fillStyle = '#15803d';
+        ctx.fillText(`TOTAL: ${formatTotalWithUnit(d.total)}`, x + pad, y + pad);
+        ctx.fillText(`${formatMmscfWithUnit(d.m3day)}`, x + pad, y + pad + lineH);
+        ctx.restore();
+    }
+
+    // 5. بوكس الملاحظات
+    {
+        const cfg = sheetBoxLayout.notes;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
+        const fSize = Math.round((cfg.fontSize || 10.5) * exportScale);
+        const noteBoxW = Math.round(canvasW * 0.42);
+        const lineH = Math.round(fSize * 1.38);
+
+        ctx.save();
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 ${fSize}px 'Cairo', sans-serif`;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText('الملاحظات:', x + noteBoxW - pad, y + pad);
+
+        ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
+        ctx.fillStyle = '#1e293b';
+        const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 2);
+        lines.forEach((lineText, idx) => {
+            ctx.fillText(lineText, x + noteBoxW - pad, y + pad + (idx + 1) * lineH);
+        });
+        ctx.restore();
+    }
 
     return new Promise((resolve) => {
         canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
@@ -734,21 +880,7 @@ async function shareReadingSheetViaWhatsApp() {
 
     try {
         const record = activeSheetRecordForExport || collectCurrentFormData();
-        const stageEl = document.getElementById('reading-sheet-printable-stage');
-        let blob = null;
-
-        if (stageEl && typeof html2canvas === 'function') {
-            const canvas = await html2canvas(stageEl, {
-                scale: 2.5,
-                useCORS: true,
-                allowTaint: true,
-                backgroundColor: '#ffffff',
-                logging: false
-            });
-            blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
-        } else {
-            blob = await renderHighResReadingSheetBlob(record);
-        }
+        const blob = await renderHighResReadingSheetBlob(record);
 
         if (!blob) throw new Error('تعذر إنشاء ملف الصورة.');
 
