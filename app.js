@@ -1263,16 +1263,11 @@ function getDutyShiftNumberForDate(shiftDateKey) {
 
 function isUserAllowedToEnterReadings(shiftDateKey) {
     if (!currentEmployee) return false;
+    // استثناء المؤسس ومسؤول شعبة GTU من قيد الموقع الجغرافي
     if (isExemptFromGeoAndShiftLock()) return true;
 
-    if (isGovernorateStaff(currentEmployee)) {
-        return geoStatusState === 'inside';
-    }
-
-    const empShift = Number(currentEmployee.shiftGroup || 1);
-    const dutyShift = getDutyShiftNumberForDate(shiftDateKey);
-    if (empShift !== dutyShift) return false;
-
+    // للجميع (موظفو الوجبات الأربع وكادر المحافظات):
+    // يكفي أن يكون داخل نطاق الموقع الجغرافي (800 متر) فقط
     return geoStatusState === 'inside';
 }
 
@@ -1280,8 +1275,6 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
     const exempt = isExemptFromGeoAndShiftLock();
     const isGov = isGovernorateStaff(currentEmployee);
     const canEdit = isUserAllowedToEnterReadings(shiftDateKey);
-    const dutyShift = getDutyShiftNumberForDate(shiftDateKey);
-    const empShift = currentEmployee ? Number(currentEmployee.shiftGroup || 1) : 0;
 
     const appBody = document.getElementById('today-app-body');
     const banner = document.getElementById('rest-view-only-banner');
@@ -1319,22 +1312,8 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
     if (banner) {
         banner.classList.toggle('show', !canEdit);
         if (!canEdit && bannerText) {
-            if (isGov) {
-                if (geoStatusState === 'outside') {
-                    bannerText.textContent = `أنت ضمن (كادر المحافظات) وخارج موقع العمل حالياً (المسافة: ${lastMeasuredDistanceMeters} متر، المسموح: ${WORKSITE_RADIUS_METERS} متر). لا يمكنك إضافة أو تعديل أي قراءة إلا عند تواجدك داخل الموقع.`;
-                    if (retryBtn) retryBtn.style.display = 'inline-flex';
-                } else if (geoStatusState === 'checking') {
-                    bannerText.textContent = `جاري التحقق من تواجدك داخل موقع العمل لكادر المحافظات (نطاق ${WORKSITE_RADIUS_METERS} متر)...`;
-                    if (retryBtn) retryBtn.style.display = 'none';
-                } else {
-                    bannerText.textContent = `أنت ضمن (كادر المحافظات): يرجى تفعيل الموقع (GPS) والسماح بالوصول للموقع للتحقق من وجودك داخل المحطة. حالياً وضع المشاهدة فقط متاح.`;
-                    if (retryBtn) retryBtn.style.display = 'inline-flex';
-                }
-            } else if (empShift !== dutyShift) {
-                bannerText.textContent = `أنت في الوجبة (${empShift}) وهي بالاستراحة اليوم (الوجبة المناوبة حالياً: وجبة ${dutyShift}). المشاهدة فقط متاحة ولا يمكن إدخال القراءات.`;
-                if (retryBtn) retryBtn.style.display = 'none';
-            } else if (geoStatusState === 'outside') {
-                bannerText.textContent = `أنت خارج الرقعة الجغرافية لموقع العمل (المسافة الحالية: ${lastMeasuredDistanceMeters} متر، والحد المسموح: ${WORKSITE_RADIUS_METERS} متر). المشاهدة فقط متاحة.`;
+            if (geoStatusState === 'outside') {
+                bannerText.textContent = `أنت خارج الرقعة الجغرافية لموقع العمل (المسافة الحالية: ${lastMeasuredDistanceMeters} متر، والحد المسموح: ${WORKSITE_RADIUS_METERS} متر). لا يمكنك إدخال أو تعديل القراءات إلا من داخل الموقع.`;
                 if (retryBtn) retryBtn.style.display = 'inline-flex';
             } else if (geoStatusState === 'checking') {
                 bannerText.textContent = `جاري التحقق من وجودك داخل موقع العمل (ضمن نطاق ${WORKSITE_RADIUS_METERS} متر)...`;
