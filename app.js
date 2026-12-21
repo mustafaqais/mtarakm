@@ -51,11 +51,11 @@ const ARABIC_MONTH_NAMES = {
 };
 
 const DEFAULT_SHEET_BOX_LAYOUT = {
-    dateShift: { label: "1. بوكس التاريخ", x: 56, y: 66, fontSize: 10 },
-    readings: { label: "2. بوكس القراءات (طولي)", x: 6, y: 21, fontSize: 9.5 },
-    equipment: { label: "3. الخطوط والسولارات", x: 56, y: 18, fontSize: 9.5 },
-    results: { label: "4. بوكس النتائج الحسابية", x: 56, y: 45, fontSize: 10.5 },
-    notes: { label: "5. بوكس الملاحظات", x: 56, y: 55, fontSize: 9.5 }
+    dateShift: { label: "1. بوكس التاريخ", x: 6, y: 15, fontSize: 11 },
+    readings:  { label: "2. بوكس القراءات (كامل العرض)", x: 4, y: 20, fontSize: 11 },
+    results:   { label: "4. بوكس النتائج الحسابية", x: 4, y: 63, fontSize: 11.5 },
+    equipment: { label: "3. الخطوط والسولارات", x: 4, y: 71, fontSize: 10 },
+    notes:     { label: "5. بوكس الملاحظات", x: 4, y: 88, fontSize: 10.5 }
 };
 
 let sheetBoxLayout = JSON.parse(JSON.stringify(DEFAULT_SHEET_BOX_LAYOUT));
@@ -731,34 +731,33 @@ async function renderHighResReadingSheetBlob(recordData) {
             ctx.save();
             ctx.direction = 'ltr';
             ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            const cellPadX = Math.round(6 * exportScale);
-            const cellPadY = Math.round(2.8 * exportScale);
-            const rowGap = Math.round(1.2 * exportScale);
+            const cellPadY = Math.round(4.5 * exportScale);
+            const rowGap = Math.round(2 * exportScale);
             const rowH = fSize + cellPadY * 2;
 
-            const colWidths = cols.map((colTitle, cIdx) => {
-                let maxW = ctx.measureText(colTitle).width;
-                for (let r = 1; r < rows.length; r++) {
-                    const w = ctx.measureText(String(rows[r][cIdx])).width;
-                    if (w > maxW) maxW = w;
-                }
-                return Math.ceil(maxW + cellPadX * 2);
-            });
+            const targetBoxW = Math.round(canvasW * 0.92);
+            const innerW = targetBoxW - pad * 2;
+            const timeW = Math.round(innerW * 0.20);
+            const gridW = Math.round(innerW * 0.24);
+            const stratW = Math.round(innerW * 0.24);
+            const flowW = innerW - timeW - gridW - stratW;
+            const colWidths = [timeW, gridW, stratW, flowW];
 
-            const innerW = colWidths.reduce((a, b) => a + b, 0);
             const innerH = rowH * rows.length + rowGap * (rows.length - 1);
-            const boxW = innerW + pad * 2;
             const boxH = innerH + pad * 2;
 
-            drawRoundedRectCanvas(ctx, baseX, baseY, boxW, boxH, Math.round(8 * exportScale));
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+            drawRoundedRectCanvas(ctx, baseX, baseY, targetBoxW, boxH, Math.round(8 * exportScale));
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
             ctx.fill();
+            ctx.lineWidth = Math.max(1, exportScale * 0.8);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.stroke();
 
             let curY = baseY + pad;
             rows.forEach((rData, rIdx) => {
                 const pal = rIdx > 0 ? HOUR_ROW_PALETTE[(rIdx - 1) % HOUR_ROW_PALETTE.length] : null;
                 if (rIdx === 0) {
-                    drawRoundedRectCanvas(ctx, baseX + pad, curY, innerW, rowH, Math.round(4 * exportScale));
+                    drawRoundedRectCanvas(ctx, baseX + pad, curY, innerW, rowH, Math.round(5 * exportScale));
                     ctx.fillStyle = '#0f172a';
                     ctx.fill();
                 } else if (pal) {
@@ -795,7 +794,7 @@ async function renderHighResReadingSheetBlob(recordData) {
                     ctx.fillText(String(cellVal), curX + cw / 2, curY + rowH / 2 + 0.5);
 
                     if (cIdx < colWidths.length - 1) {
-                        ctx.strokeStyle = rIdx === 0 ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.10)';
+                        ctx.strokeStyle = rIdx === 0 ? 'rgba(255, 255, 255, 0.2)' : 'rgba(15, 23, 42, 0.10)';
                         ctx.beginPath();
                         ctx.moveTo(curX + cw, curY);
                         ctx.lineTo(curX + cw, curY + rowH);
@@ -810,59 +809,67 @@ async function renderHighResReadingSheetBlob(recordData) {
         } else if (key === 'equipment') {
             const pillFont = Math.max(7, Math.round(fSize * 0.9));
             const pillH = Math.round(pillFont * 1.48);
-            const gap = Math.round(4 * exportScale);
+            const gap = Math.round(5 * exportScale);
+            const cardW = Math.round(canvasW * 0.92);
+            const halfW = Math.round((cardW - pad * 3) / 2);
 
             ctx.save();
             ctx.direction = 'ltr';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
 
-            let yCursor = baseY + pad;
+            const eqBoxH = Math.round(pillH * 2 + lineH * 4 + gap * 4 + pad * 2);
+            drawRoundedRectCanvas(ctx, baseX, baseY, cardW, eqBoxH, Math.round(8 * exportScale));
+            ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+            ctx.fill();
+            ctx.lineWidth = Math.max(1, exportScale * 0.8);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.stroke();
+
+            let leftY = baseY + pad;
             const leftX = baseX + pad;
 
             ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
-            const qLbl = 'Qutry Compressor: ';
-            ctx.fillText(qLbl, leftX, yCursor + pillH / 2);
-            const qLblW = ctx.measureText(qLbl).width;
-            drawStatusPillCanvas(ctx, qutryIsOn, leftX + qLblW + Math.round(4 * exportScale), yCursor, pillFont);
-            yCursor += pillH + gap;
+            const qLbl = 'Qutry: ';
+            ctx.fillText(qLbl, leftX, leftY + pillH / 2);
+            drawStatusPillCanvas(ctx, qutryIsOn, leftX + ctx.measureText(qLbl).width + Math.round(4 * exportScale), leftY, pillFont);
+            leftY += pillH + gap * 1.5;
 
-            const drawLtrField = (lbl, val) => {
+            const drawLtrField = (x, y, lbl, val) => {
                 ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = '#0f172a';
-                ctx.fillText(lbl, leftX, yCursor + lineH / 2);
+                ctx.fillText(lbl, x, y + lineH / 2);
                 const lw = ctx.measureText(lbl).width;
                 ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                ctx.fillText(val, leftX + lw, yCursor + lineH / 2);
-                yCursor += lineH + gap;
+                ctx.fillText(val, x + lw, y + lineH / 2);
             };
 
-            drawLtrField('National Line: ', nationalVal);
-            drawLtrField('Iranian Line: ', iranianVal);
+            drawLtrField(leftX, leftY, 'National Line: ', nationalVal);
+            leftY += lineH + gap;
+            drawLtrField(leftX, leftY, 'Iranian Line: ', iranianVal);
+
+            let rightY = baseY + pad;
+            const rightX = baseX + pad * 2 + halfW;
 
             const drawLtrSolar = (solarName, solarObj) => {
                 const isOn = Boolean(solarObj && solarObj.state === 'on');
                 ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = '#0f172a';
                 const sLbl = `${solarName}: `;
-                ctx.fillText(sLbl, leftX, yCursor + pillH / 2);
-                const sLblW = ctx.measureText(sLbl).width;
-                drawStatusPillCanvas(ctx, isOn, leftX + sLblW + Math.round(4 * exportScale), yCursor, pillFont);
-                yCursor += pillH + Math.round(2 * exportScale);
+                ctx.fillText(sLbl, rightX, rightY + pillH / 2);
+                drawStatusPillCanvas(ctx, isOn, rightX + ctx.measureText(sLbl).width + Math.round(4 * exportScale), rightY, pillFont);
+                rightY += pillH + Math.round(2 * exportScale);
 
                 if (isOn) {
                     const sucV = (solarObj && solarObj.suc !== undefined && solarObj.suc !== '') ? solarObj.suc : '-';
                     const disV = (solarObj && solarObj.dis !== undefined && solarObj.dis !== '') ? solarObj.dis : '-';
-                    const indentX = leftX + Math.round(8 * exportScale);
                     ctx.font = `800 ${pillFont}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                     ctx.fillStyle = '#065f46';
-                    ctx.fillText(`Suction: ${sucV}`, indentX, yCursor + lineH / 2);
-                    yCursor += lineH;
-                    ctx.fillText(`Discharge: ${disV}`, indentX, yCursor + lineH / 2);
-                    yCursor += lineH + Math.round(2 * exportScale);
+                    ctx.fillText(`Suc: ${sucV} | Dis: ${disV}`, rightX, rightY + lineH / 2);
+                    rightY += lineH + Math.round(3 * exportScale);
                 }
-                yCursor += gap;
+                rightY += gap;
             };
 
             drawLtrSolar('Solar A', d.solarA);
@@ -871,33 +878,49 @@ async function renderHighResReadingSheetBlob(recordData) {
         } else if (key === 'results') {
             const line1 = `TOTAL: ${formatTotalWithUnit(d.total)}`;
             const line2 = `${formatMmscfWithUnit(d.m3day)}`;
+            const resW = Math.round(canvasW * 0.92);
+            const resH = lineH + pad * 2.2;
 
             ctx.save();
+            drawRoundedRectCanvas(ctx, baseX, baseY, resW, resH, Math.round(8 * exportScale));
+            ctx.fillStyle = '#f0fdf4';
+            ctx.fill();
+            ctx.lineWidth = Math.max(1.2, exportScale * 1);
+            ctx.strokeStyle = '#22c55e';
+            ctx.stroke();
+
             ctx.direction = 'ltr';
-            ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#15803d';
-            ctx.fillText(line1, baseX + pad, baseY + pad + lineH / 2);
-            ctx.fillText(line2, baseX + pad, baseY + pad + lineH + lineH / 2);
+
+            ctx.textAlign = 'left';
+            ctx.fillText(line1, baseX + pad * 1.5, baseY + resH / 2);
+
+            ctx.textAlign = 'right';
+            ctx.fillText(line2, baseX + resW - pad * 1.5, baseY + resH / 2);
             ctx.restore();
         } else if (key === 'notes') {
-            const maxNoteW = Math.min(Math.round(250 * exportScale), Math.max(Math.round(90 * exportScale), canvasW - baseX - pad * 3));
+            const noteBoxW = Math.round(canvasW * 0.92);
             ctx.save();
             ctx.direction = 'rtl';
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
             ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
-            const lines = wrapCanvasLines(ctx, notesStr, maxNoteW);
-            let maxLineW = 0;
-            lines.forEach(l => {
-                const mw = ctx.measureText(l).width;
-                if (mw > maxLineW) maxLineW = mw;
-            });
-            const boxW = Math.max(Math.round(60 * exportScale), Math.ceil(maxLineW));
+
+            const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 3);
+            const noteBoxH = Math.max(lineH + pad * 2, lines.length * lineH + pad * 2);
+
+            drawRoundedRectCanvas(ctx, baseX, baseY, noteBoxW, noteBoxH, Math.round(8 * exportScale));
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+            ctx.fill();
+            ctx.lineWidth = Math.max(1, exportScale * 0.8);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.stroke();
+
             ctx.fillStyle = '#0f172a';
             lines.forEach((lineText, idx) => {
-                ctx.fillText(lineText, baseX + boxW, baseY + pad + idx * lineH + lineH / 2);
+                ctx.fillText(lineText, baseX + noteBoxW - pad * 1.5, baseY + pad + idx * lineH + lineH / 2);
             });
             ctx.restore();
         }
@@ -1075,7 +1098,7 @@ async function handleDashboardImageUpload(event) {
 
 async function removeDashboardPinnedImage() {
     if (!hasAdminPanelAccess(currentEmployee)) {
-        alert('⚠️ إزالة الصورة المثبتة متاحة للمؤسس ومسؤول شعبة GTU فقط.');
+        alert('⚠️ إزالة الصورة المثبتة متاح للمؤسس ومسؤول شعبة GTU فقط.');
         return;
     }
     if (!confirm('هل تريد إزالة الصورة المثبتة والعودة إلى الأيقونة الافتراضية لدى الجميع؟')) return;
