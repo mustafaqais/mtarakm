@@ -31,8 +31,8 @@ const RESPONSIBILITY_ROLES = [
 const BOX_KEYS = ["dateShift", "readings", "equipment", "results", "notes"];
 
 const HOUR_ROW_PALETTE = [
-    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" }, // رصاصي فاتح
-    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }  // أبيض
+    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" },
+    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }
 ];
 
 const ARABIC_MONTH_NAMES = {
@@ -346,7 +346,7 @@ function buildSolarUnitHtml(englishName, solarObj) {
 
     const pressuresHtml = isOn
         ? `
-            <div class="solar-pressures-stack">
+            <div class="solar-pressures-stack" style="margin-top:4px; color:#334155;">
                 <div>Suction: <strong>${sucVal}</strong></div>
                 <div>Discharge: <strong>${disVal}</strong></div>
             </div>
@@ -354,9 +354,9 @@ function buildSolarUnitHtml(englishName, solarObj) {
         : '';
 
     return `
-        <div class="solar-unit-block">
-            <div class="solar-unit-top">
-                <strong style="direction:ltr; white-space:nowrap; font-family:'Plus Jakarta Sans','Cairo',sans-serif;">${englishName}:</strong>
+        <div class="solar-unit-block" style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:8px; padding:7px 9px; margin-bottom:14px;">
+            <div class="solar-unit-top" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <strong style="direction:ltr; white-space:nowrap; font-family:'Plus Jakarta Sans','Cairo',sans-serif; color:#0f172a;">${englishName}:</strong>
                 ${formatStatusBadgeHtml(isOn)}
             </div>
             ${pressuresHtml}
@@ -371,12 +371,12 @@ function stripUnitText(val) {
 
 function formatTotalWithUnit(val) {
     const clean = stripUnitText(val);
-    return (!clean || clean === '-') ? '-' : `${clean} m³/day`;
+    return (!clean || clean === '-') ? '-' : `${clean} M³/DAY`;
 }
 
 function formatMmscfWithUnit(val) {
     const clean = stripUnitText(val);
-    return (!clean || clean === '-') ? '-' : `${clean} mmscf/day`;
+    return (!clean || clean === '-') ? '-' : `${clean} MMSCF/DAY`;
 }
 
 function buildFiveBoxesContent(recordData) {
@@ -424,12 +424,12 @@ function buildFiveBoxesContent(recordData) {
         `,
         equipment: `
             <div class="ltr-transparent-box">
-                <div class="equip-inline-row" style="margin-bottom:4px;">
+                <div class="equip-inline-row" style="margin-bottom:6px;">
                     <strong>Qutry Compressor:</strong>
                     ${formatStatusBadgeHtml(qutryIsOn)}
                 </div>
                 <div style="margin-bottom:2px; white-space:nowrap;"><strong>National Line:</strong> <span>${nationalVal}</span></div>
-                <div style="margin-bottom:5px; white-space:nowrap;"><strong>Iranian Line:</strong> <span>${iranianVal}</span></div>
+                <div style="margin-bottom:10px; white-space:nowrap;"><strong>Iranian Line:</strong> <span>${iranianVal}</span></div>
                 ${buildSolarUnitHtml('Solar A', d.solarA)}
                 ${buildSolarUnitHtml('Solar B', d.solarB)}
             </div>
@@ -441,7 +441,10 @@ function buildFiveBoxesContent(recordData) {
             </div>
         `,
         notes: `
-            <div style="font-weight:800; color:#0f172a; white-space:pre-line; max-width:260px;">${notesText}</div>
+            <div style="text-align:right; max-width:260px;">
+                <div style="font-weight:900; color:#0f172a; margin-bottom:2px;">الملاحظات:</div>
+                <div style="font-weight:800; color:#1e293b; white-space:pre-line;">${notesText}</div>
+            </div>
         `
     };
 }
@@ -555,7 +558,6 @@ function resetSheetLayoutToDefault() {
 }
 
 function openPrintableSheetForData(recordData) {
-    // إغلاق نافذة تفاصيل الأرشيف إن كانت مفتوحة حتى تظهر المعاينة مباشرة
     closeArchiveModal();
 
     if (!currentReadingSheetTemplateImage) {
@@ -622,31 +624,6 @@ function drawRoundedRectCanvas(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
-function drawStatusPillCanvas(ctx, isOn, x, y, fontPx) {
-    const text = isOn ? '✓ بالعمل' : '✕ متوقفة';
-    ctx.save();
-    ctx.direction = 'rtl';
-    ctx.font = `900 ${fontPx}px 'Cairo', 'Plus Jakarta Sans', sans-serif`;
-    const textWidth = ctx.measureText(text).width;
-    const padX = Math.max(5, Math.round(fontPx * 0.55));
-    const pillH = Math.round(fontPx * 1.48);
-    const pillW = Math.ceil(textWidth + padX * 2);
-
-    drawRoundedRectCanvas(ctx, x, y, pillW, pillH, pillH / 2);
-    ctx.fillStyle = isOn ? '#dcfce7' : '#fee2e2';
-    ctx.fill();
-    ctx.lineWidth = Math.max(1, fontPx * 0.09);
-    ctx.strokeStyle = isOn ? '#22c55e' : '#ef4444';
-    ctx.stroke();
-
-    ctx.fillStyle = isOn ? '#15803d' : '#b91c1c';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + pillW / 2, y + pillH / 2 + 0.5);
-    ctx.restore();
-    return { width: pillW, height: pillH };
-}
-
 function wrapCanvasLines(ctx, text, maxWidth) {
     const paragraphs = String(text || '').split('\n');
     const lines = [];
@@ -689,19 +666,10 @@ async function renderHighResReadingSheetBlob(recordData) {
     canvas.width = canvasW;
     canvas.height = canvasH;
     const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
     ctx.drawImage(bgImg, 0, 0, canvasW, canvasH);
 
-    const grids = Array.isArray(d.grids) ? d.grids : [];
-    const strats = Array.isArray(d.strats) ? d.strats : [];
-    const flows = Array.isArray(d.flows) ? d.flows : [];
-    const qutryIsOn = d.qutry === 'on';
-    const nationalVal = (d.national !== undefined && d.national !== null && String(d.national).trim() !== '') ? String(d.national) : '-';
-    const iranianVal = (d.iranian !== undefined && d.iranian !== null && String(d.iranian).trim() !== '') ? String(d.iranian) : '-';
-    const dateStr = String(d.date || getActiveShiftDateKey());
     const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
+    const dateStr = String(d.date || getActiveShiftDateKey());
 
     BOX_KEYS.forEach(key => {
         const cfg = sheetBoxLayout[key];
@@ -718,212 +686,31 @@ async function renderHighResReadingSheetBlob(recordData) {
             ctx.textBaseline = 'middle';
             ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
-            const lbl = 'Date: ';
-            ctx.fillText(lbl, baseX + pad, baseY + pad + lineH / 2);
-            const lblW = ctx.measureText(lbl).width;
-            ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            ctx.fillText(dateStr, baseX + pad + lblW, baseY + pad + lineH / 2);
+            ctx.fillText(`Date: ${dateStr}`, baseX + pad, baseY + pad + lineH / 2);
             ctx.restore();
-        } else if (key === 'readings') {
-            const cols = ['TIME', 'GRID', 'STRAT', 'FLOW'];
-            const rows = [cols];
-            hours.forEach((h, i) => {
-                rows.push([h, grids[i] || '-', strats[i] || '-', flows[i] || '-']);
-            });
-
-            ctx.save();
-            ctx.direction = 'ltr';
-            ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            const cellPadY = Math.round(4.5 * exportScale);
-            const rowGap = Math.round(2 * exportScale);
-            const rowH = fSize + cellPadY * 2;
-
-            const targetBoxW = Math.round(canvasW * 0.92);
-            const innerW = targetBoxW - pad * 2;
-            const timeW = Math.round(innerW * 0.20);
-            const gridW = Math.round(innerW * 0.24);
-            const stratW = Math.round(innerW * 0.24);
-            const flowW = innerW - timeW - gridW - stratW;
-            const colWidths = [timeW, gridW, stratW, flowW];
-
-            const innerH = rowH * rows.length + rowGap * (rows.length - 1);
-            const boxH = innerH + pad * 2;
-
-            drawRoundedRectCanvas(ctx, baseX, baseY, targetBoxW, boxH, Math.round(8 * exportScale));
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-            ctx.fill();
-            ctx.lineWidth = Math.max(1, exportScale * 0.8);
-            ctx.strokeStyle = '#cbd5e1';
-            ctx.stroke();
-
-            let curY = baseY + pad;
-            rows.forEach((rData, rIdx) => {
-                const pal = rIdx > 0 ? HOUR_ROW_PALETTE[(rIdx - 1) % HOUR_ROW_PALETTE.length] : null;
-                if (rIdx === 0) {
-                    drawRoundedRectCanvas(ctx, baseX + pad, curY, innerW, rowH, Math.round(5 * exportScale));
-                    ctx.fillStyle = '#0f172a';
-                    ctx.fill();
-                } else if (pal) {
-                    drawRoundedRectCanvas(ctx, baseX + pad, curY, innerW, rowH, Math.round(4 * exportScale));
-                    ctx.fillStyle = pal.bg;
-                    ctx.fill();
-                }
-
-                let curX = baseX + pad;
-                rData.forEach((cellVal, cIdx) => {
-                    const cw = colWidths[cIdx];
-                    if (rIdx > 0 && cIdx === 0 && pal) {
-                        drawRoundedRectCanvas(ctx, curX, curY, cw, rowH, Math.round(4 * exportScale));
-                        ctx.fillStyle = pal.timeBg;
-                        ctx.fill();
-                    }
-
-                    if (rIdx === 0) {
-                        ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                        ctx.fillStyle = '#ffffff';
-                    } else if (cIdx === 0) {
-                        ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                        ctx.fillStyle = '#0f172a';
-                    } else if (cIdx === 3 && pal) {
-                        ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                        ctx.fillStyle = pal.flowColor;
-                    } else {
-                        ctx.font = `700 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                        ctx.fillStyle = '#0f172a';
-                    }
-
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(String(cellVal), curX + cw / 2, curY + rowH / 2 + 0.5);
-
-                    if (cIdx < colWidths.length - 1) {
-                        ctx.strokeStyle = rIdx === 0 ? 'rgba(255, 255, 255, 0.2)' : 'rgba(15, 23, 42, 0.10)';
-                        ctx.beginPath();
-                        ctx.moveTo(curX + cw, curY);
-                        ctx.lineTo(curX + cw, curY + rowH);
-                        ctx.stroke();
-                    }
-                    curX += cw;
-                });
-
-                curY += rowH + rowGap;
-            });
-            ctx.restore();
-        } else if (key === 'equipment') {
-            const pillFont = Math.max(7, Math.round(fSize * 0.9));
-            const pillH = Math.round(pillFont * 1.48);
-            const gap = Math.round(5 * exportScale);
-            const cardW = Math.round(canvasW * 0.92);
-            const halfW = Math.round((cardW - pad * 3) / 2);
-
+        } else if (key === 'results') {
             ctx.save();
             ctx.direction = 'ltr';
             ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-
-            const eqBoxH = Math.round(pillH * 2 + lineH * 4 + gap * 4 + pad * 2);
-            drawRoundedRectCanvas(ctx, baseX, baseY, cardW, eqBoxH, Math.round(8 * exportScale));
-            ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
-            ctx.fill();
-            ctx.lineWidth = Math.max(1, exportScale * 0.8);
-            ctx.strokeStyle = '#cbd5e1';
-            ctx.stroke();
-
-            let leftY = baseY + pad;
-            const leftX = baseX + pad;
-
-            ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-            ctx.fillStyle = '#0f172a';
-            const qLbl = 'Qutry: ';
-            ctx.fillText(qLbl, leftX, leftY + pillH / 2);
-            drawStatusPillCanvas(ctx, qutryIsOn, leftX + ctx.measureText(qLbl).width + Math.round(4 * exportScale), leftY, pillFont);
-            leftY += pillH + gap * 1.5;
-
-            const drawLtrField = (x, y, lbl, val) => {
-                ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                ctx.fillStyle = '#0f172a';
-                ctx.fillText(lbl, x, y + lineH / 2);
-                const lw = ctx.measureText(lbl).width;
-                ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                ctx.fillText(val, x + lw, y + lineH / 2);
-            };
-
-            drawLtrField(leftX, leftY, 'National Line: ', nationalVal);
-            leftY += lineH + gap;
-            drawLtrField(leftX, leftY, 'Iranian Line: ', iranianVal);
-
-            let rightY = baseY + pad;
-            const rightX = baseX + pad * 2 + halfW;
-
-            const drawLtrSolar = (solarName, solarObj) => {
-                const isOn = Boolean(solarObj && solarObj.state === 'on');
-                ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                ctx.fillStyle = '#0f172a';
-                const sLbl = `${solarName}: `;
-                ctx.fillText(sLbl, rightX, rightY + pillH / 2);
-                drawStatusPillCanvas(ctx, isOn, rightX + ctx.measureText(sLbl).width + Math.round(4 * exportScale), rightY, pillFont);
-                rightY += pillH + Math.round(2 * exportScale);
-
-                if (isOn) {
-                    const sucV = (solarObj && solarObj.suc !== undefined && solarObj.suc !== '') ? solarObj.suc : '-';
-                    const disV = (solarObj && solarObj.dis !== undefined && solarObj.dis !== '') ? solarObj.dis : '-';
-                    ctx.font = `800 ${pillFont}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
-                    ctx.fillStyle = '#065f46';
-                    ctx.fillText(`Suc: ${sucV} | Dis: ${disV}`, rightX, rightY + lineH / 2);
-                    rightY += lineH + Math.round(3 * exportScale);
-                }
-                rightY += gap;
-            };
-
-            drawLtrSolar('Solar A', d.solarA);
-            drawLtrSolar('Solar B', d.solarB);
-            ctx.restore();
-        } else if (key === 'results') {
-            const line1 = `TOTAL: ${formatTotalWithUnit(d.total)}`;
-            const line2 = `${formatMmscfWithUnit(d.m3day)}`;
-            const resW = Math.round(canvasW * 0.92);
-            const resH = lineH + pad * 2.2;
-
-            ctx.save();
-            drawRoundedRectCanvas(ctx, baseX, baseY, resW, resH, Math.round(8 * exportScale));
-            ctx.fillStyle = '#f0fdf4';
-            ctx.fill();
-            ctx.lineWidth = Math.max(1.2, exportScale * 1);
-            ctx.strokeStyle = '#22c55e';
-            ctx.stroke();
-
-            ctx.direction = 'ltr';
             ctx.textBaseline = 'middle';
             ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#15803d';
-
-            ctx.textAlign = 'left';
-            ctx.fillText(line1, baseX + pad * 1.5, baseY + resH / 2);
-
-            ctx.textAlign = 'right';
-            ctx.fillText(line2, baseX + resW - pad * 1.5, baseY + resH / 2);
+            ctx.fillText(`TOTAL: ${formatTotalWithUnit(d.total)}`, baseX + pad, baseY + pad + lineH / 2);
+            ctx.fillText(`${formatMmscfWithUnit(d.m3day)}`, baseX + pad, baseY + pad + lineH * 1.5);
             ctx.restore();
         } else if (key === 'notes') {
-            const noteBoxW = Math.round(canvasW * 0.92);
+            const noteBoxW = Math.round(canvasW * 0.42);
             ctx.save();
             ctx.direction = 'rtl';
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
-
-            const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 3);
-            const noteBoxH = Math.max(lineH + pad * 2, lines.length * lineH + pad * 2);
-
-            drawRoundedRectCanvas(ctx, baseX, baseY, noteBoxW, noteBoxH, Math.round(8 * exportScale));
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-            ctx.fill();
-            ctx.lineWidth = Math.max(1, exportScale * 0.8);
-            ctx.strokeStyle = '#cbd5e1';
-            ctx.stroke();
-
+            ctx.font = `900 ${fSize}px 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
+            ctx.fillText('الملاحظات:', baseX + noteBoxW - pad, baseY + pad + lineH / 2);
+            ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
+            const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 2);
             lines.forEach((lineText, idx) => {
-                ctx.fillText(lineText, baseX + noteBoxW - pad * 1.5, baseY + pad + idx * lineH + lineH / 2);
+                ctx.fillText(lineText, baseX + noteBoxW - pad, baseY + pad + (idx + 1.5) * lineH);
             });
             ctx.restore();
         }
@@ -947,10 +734,23 @@ async function shareReadingSheetViaWhatsApp() {
 
     try {
         const record = activeSheetRecordForExport || collectCurrentFormData();
-        const blob = await renderHighResReadingSheetBlob(record);
-        if (!blob) {
-            throw new Error('تعذر إنشاء ملف الصورة.');
+        const stageEl = document.getElementById('reading-sheet-printable-stage');
+        let blob = null;
+
+        if (stageEl && typeof html2canvas === 'function') {
+            const canvas = await html2canvas(stageEl, {
+                scale: 2.5,
+                useCORS: true,
+                allowTaint: true,
+                backgroundColor: '#ffffff',
+                logging: false
+            });
+            blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+        } else {
+            blob = await renderHighResReadingSheetBlob(record);
         }
+
+        if (!blob) throw new Error('تعذر إنشاء ملف الصورة.');
 
         const safeDate = String(record.date || getActiveShiftDateKey()).replace(/[^0-9-]/g, '');
         const fileName = `قراءات_الرميلة_الشمالية_${safeDate}.png`;
@@ -960,9 +760,7 @@ async function shareReadingSheetViaWhatsApp() {
             (!navigator.canShare || navigator.canShare({ files: [imageFile] }));
 
         if (canShareFiles) {
-            await navigator.share({
-                files: [imageFile]
-            });
+            await navigator.share({ files: [imageFile] });
         } else {
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
@@ -975,9 +773,7 @@ async function shareReadingSheetViaWhatsApp() {
             window.open('https://wa.me/', '_blank', 'noopener,noreferrer');
         }
     } catch (err) {
-        if (err && err.name === 'AbortError') {
-            return;
-        }
+        if (err && err.name === 'AbortError') return;
         alert('❌ تعذر مشاركة الصورة: ' + (err.message || err));
     } finally {
         if (btn) btn.disabled = false;
@@ -1263,11 +1059,7 @@ function getDutyShiftNumberForDate(shiftDateKey) {
 
 function isUserAllowedToEnterReadings(shiftDateKey) {
     if (!currentEmployee) return false;
-    // استثناء المؤسس ومسؤول شعبة GTU من قيد الموقع الجغرافي
     if (isExemptFromGeoAndShiftLock()) return true;
-
-    // للجميع (موظفو الوجبات الأربع وكادر المحافظات):
-    // يكفي أن يكون داخل نطاق الموقع الجغرافي (800 متر) فقط
     return geoStatusState === 'inside';
 }
 
@@ -2401,8 +2193,8 @@ function calculate() {
     if (filledCount === hours.length) {
         const result1 = sum * 2;
         const result2 = (result1 * 35.3147) / 1000000;
-        document.getElementById('finalResult1').value = `${formatNumber(result1)} m³/day`;
-        document.getElementById('finalResult2').value = `${formatNumber(result2)} mmscf/day`;
+        document.getElementById('finalResult1').value = `${formatNumber(result1)} M³/DAY`;
+        document.getElementById('finalResult2').value = `${formatNumber(result2)} MMSCF/DAY`;
         box1.classList.add('active-result');
         box2.classList.add('active-result');
     } else {
@@ -2686,8 +2478,8 @@ function copyCustomDateRangeSummary(fromVal, toVal) {
         `من تاريخ: ${fromVal}\n` +
         `إلى تاريخ: ${toVal}\n` +
         `عدد الأيام المحتسبة: ${stats.completedDaysCount} من ${stats.daysCount} يوم\n` +
-        `مجموع TOTAL: ${stats.formattedTotal} m³/day\n` +
-        `المتراكم الكلي: ${stats.formattedM3Day} mmscf/day`;
+        `مجموع TOTAL: ${stats.formattedTotal} M³/DAY\n` +
+        `المتراكم الكلي: ${stats.formattedM3Day} MMSCF/DAY`;
 
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(summaryText)
@@ -2736,12 +2528,12 @@ function buildCustomRangeCalculatorElement() {
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                     <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
-                        <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL (m³/day)</div>
-                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} m³/day</div>
+                        <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL (M³/DAY)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} M³/DAY</div>
                     </div>
                     <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
-                        <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (mmscf/day)</div>
-                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} mmscf/day</div>
+                        <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (MMSCF/DAY)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div>
                     </div>
                 </div>
                 <div style="font-size:11.5px; color:#334155; font-weight:700; margin-top:8px;">
@@ -2787,7 +2579,7 @@ function buildArchiveDayCardElement(d) {
     card.innerHTML = `
         <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: ${d.date}</h4>
         <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
-        <p><strong>mmscf/day:</strong> ${formatMmscfWithUnit(d.m3day)}</p>
+        <p><strong>MMSCF/DAY:</strong> ${formatMmscfWithUnit(d.m3day)}</p>
     `;
     card.onclick = () => showArchiveDetailModal(d);
     return card;
@@ -2877,12 +2669,12 @@ function renderArchiveSectionContent() {
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                 <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
-                    <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للشهر (m³/day)</div>
-                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} m³/day</div>
+                    <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للشهر (M³/DAY)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} M³/DAY</div>
                 </div>
                 <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
-                    <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (mmscf/day)</div>
-                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} mmscf/day</div>
+                    <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (MMSCF/DAY)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div>
                 </div>
             </div>
             <div style="font-size:11.5px; color:#475569; font-weight:700; margin-top:8px;">
@@ -2920,8 +2712,8 @@ function renderArchiveSectionContent() {
                     <h4 style="margin:0; color:#0f172a;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${mTitle} (${mKey})</h4>
                     <span style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px;">${mDays.length} يوم • فتح الملف</span>
                 </div>
-                <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} m³/day</span></p>
-                <p><strong>المتراكم الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day} mmscf/day</span></p>
+                <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</span></p>
+                <p><strong>المتراكم الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</span></p>
             `;
             folderCard.onclick = () => openCompletedMonthFolder(mKey);
             container.appendChild(folderCard);
@@ -2980,8 +2772,8 @@ function computeTotalsFromFlowsArray(flowsArr) {
         const result1 = sum * 2;
         const result2 = (result1 * 35.3147) / 1000000;
         return {
-            total: `${formatNumber(result1)} m³/day`,
-            m3day: `${formatNumber(result2)} mmscf/day`
+            total: `${formatNumber(result1)} M³/DAY`,
+            m3day: `${formatNumber(result2)} MMSCF/DAY`
         };
     }
     return {
@@ -3070,7 +2862,7 @@ function renderArchiveReadOnlyView(d) {
     html += `
         <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:right;">
             <p style="color:#15803d; font-weight:900;">TOTAL: ${formatTotalWithUnit(d.total)}</p>
-            <p style="color:#15803d; font-weight:900;">mmscf/day: ${formatMmscfWithUnit(d.m3day)}</p>
+            <p style="color:#15803d; font-weight:900;">MMSCF/DAY: ${formatMmscfWithUnit(d.m3day)}</p>
         </div>
     `;
 
@@ -3173,7 +2965,7 @@ function enterArchiveEditMode() {
 
             <div style="background:#f0fdf4; border:1px solid #22c55e; border-radius:10px; padding:10px; font-size:12.5px; font-weight:900; color:#15803d;">
                 <div>TOTAL: <span id="edit-arch-total-preview">${formatTotalWithUnit(d.total)}</span></div>
-                <div>mmscf/day: <span id="edit-arch-m3day-preview">${formatMmscfWithUnit(d.m3day)}</span></div>
+                <div>MMSCF/DAY: <span id="edit-arch-m3day-preview">${formatMmscfWithUnit(d.m3day)}</span></div>
             </div>
 
             <div style="display:flex; gap:8px; margin-top:4px;">
