@@ -691,15 +691,15 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    // 2. بوكس القراءات (جدول 12 صف)
+    // 2. بوكس القراءات (جدول 12 صف بعرض مناسب حتى لا يطغى على السولارات)
     {
         const cfg = sheetBoxLayout.readings;
         const x = (cfg.x / 100) * canvasW;
         const y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 11) * exportScale);
-        const tableW = Math.round(canvasW * 0.92);
+        const tableW = Math.round(canvasW * 0.56);
         const colW = tableW / 4;
-        const rowH = Math.round(fSize * 2.05);
+        const rowH = Math.round(fSize * 1.95);
 
         const drawRow = (rowIdx, cells, isHeader = false) => {
             const ry = y + rowIdx * rowH;
@@ -717,7 +717,7 @@ async function renderHighResReadingSheetBlob(recordData) {
                 ctx.direction = 'ltr';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(fSize * 0.85)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = isHeader ? '#ffffff' : '#0f172a';
                 ctx.fillText(String(txt || '-'), cx + colW / 2, ry + rowH / 2);
                 ctx.restore();
@@ -730,27 +730,38 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
-    // 3. بوكس الخطوط والسولارات (خلفية رصاصي فاتح + فراغ واضح بين Solar A و Solar B)
+    // 3. بوكس الخطوط والسولارات (خلفية نظيفة + سولارات رصاصي فاتح + فراغ واضح بين Solar A و Solar B)
     {
         const cfg = sheetBoxLayout.equipment;
-        let x = (cfg.x / 100) * canvasW;
+        const startX = (cfg.x / 100) * canvasW;
+        let x = startX;
         let y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 10) * exportScale);
-        const boxW = Math.round(canvasW * 0.52);
+        const boxW = Math.round(canvasW * 0.36);
         const lineH = Math.round(fSize * 1.45);
+
+        const solarAOn = Boolean(d.solarA && d.solarA.state === 'on');
+        const solarBOn = Boolean(d.solarB && d.solarB.state === 'on');
+        const solarAH = solarAOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
+        const solarBH = solarBOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
+        const totalEquipH = Math.round(lineH * 3.5) + solarAH + solarBH + Math.round(14 * exportScale) + pad * 2;
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        drawRoundedRectCanvas(ctx, x - pad, y - pad, boxW + pad * 2, totalEquipH, 10);
+        ctx.fill();
 
         const drawStatusTag = (label, isOn, curY) => {
             ctx.save();
             ctx.direction = 'ltr';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
-            ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+            ctx.font = `900 ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
-            ctx.fillText(`${label}: `, x + pad, curY);
+            ctx.fillText(`${label}:`, x + pad, curY);
 
             const statusText = isOn ? 'بالعمل' : 'متوقفة';
-            const badgeW = Math.round(fSize * 4.4);
-            const badgeH = Math.round(fSize * 1.35);
+            const badgeW = Math.round(fSize * 4.0);
+            const badgeH = Math.round(fSize * 1.3);
             const badgeX = x + boxW - badgeW - pad;
 
             ctx.fillStyle = isOn ? '#dcfce7' : '#fee2e2';
@@ -764,7 +775,7 @@ async function renderHighResReadingSheetBlob(recordData) {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = isOn ? '#15803d' : '#b91c1c';
-            ctx.font = `800 ${Math.round(fSize * 0.88)}px 'Cairo', sans-serif`;
+            ctx.font = `800 ${Math.round(fSize * 0.84)}px 'Cairo', sans-serif`;
             ctx.fillText(statusText, badgeX + badgeW / 2, curY - 2 + badgeH / 2);
             ctx.restore();
         };
@@ -776,19 +787,18 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.direction = 'ltr';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.font = `800 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+        ctx.font = `800 ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
         ctx.fillText(`National Line: ${d.national || '-'}`, x + pad, y);
         y += lineH;
         ctx.fillText(`Iranian Line: ${d.iranian || '-'}`, x + pad, y);
         ctx.restore();
-        y += Math.round(lineH * 1.2);
+        y += Math.round(lineH * 1.25);
 
-        const drawSolarBlock = (title, solarObj) => {
+        const drawSolarBlock = (title, solarObj, blockH) => {
             const isOn = Boolean(solarObj && solarObj.state === 'on');
             const suc = (solarObj && solarObj.suc) ? solarObj.suc : '-';
             const dis = (solarObj && solarObj.dis) ? solarObj.dis : '-';
-            const blockH = isOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
 
             ctx.fillStyle = '#f1f5f9';
             drawRoundedRectCanvas(ctx, x, y, boxW, blockH, 8);
@@ -803,7 +813,7 @@ async function renderHighResReadingSheetBlob(recordData) {
                 ctx.direction = 'ltr';
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'top';
-                ctx.font = `700 ${Math.round(fSize * 0.92)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.font = `700 ${Math.round(fSize * 0.88)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = '#334155';
                 ctx.fillText(`Suction: ${suc}`, x + pad * 2, y + pad + lineH);
                 ctx.fillText(`Discharge: ${dis}`, x + pad * 2, y + pad + lineH * 2);
@@ -813,8 +823,8 @@ async function renderHighResReadingSheetBlob(recordData) {
             y += blockH + Math.round(14 * exportScale);
         };
 
-        drawSolarBlock('Solar A', d.solarA);
-        drawSolarBlock('Solar B', d.solarB);
+        drawSolarBlock('Solar A', d.solarA, solarAH);
+        drawSolarBlock('Solar B', d.solarB, solarBH);
     }
 
     // 4. بوكس النتائج الحسابية
