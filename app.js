@@ -334,9 +334,9 @@ async function removeReadingSheetTemplate() {
 
 function formatStatusBadgeHtml(isOn) {
     if (isOn) {
-        return `<span class="state-pill-on"><i class="fa-solid fa-circle-check"></i> تشغيل (ON)</span>`;
+        return `<span class="state-pill-on" style="color:#15803d; background:#dcfce7; border-color:#22c55e;"><i class="fa-solid fa-circle-check"></i> بالعمل</span>`;
     }
-    return `<span class="state-pill-off"><i class="fa-solid fa-circle-xmark"></i> إطفاء (OFF)</span>`;
+    return `<span class="state-pill-off" style="color:#b91c1c; background:#fee2e2; border-color:#ef4444;"><i class="fa-solid fa-circle-xmark"></i> متوقفة</span>`;
 }
 
 function buildSolarUnitHtml(englishName, solarObj) {
@@ -362,6 +362,21 @@ function buildSolarUnitHtml(englishName, solarObj) {
             ${pressuresHtml}
         </div>
     `;
+}
+
+function stripUnitText(val) {
+    if (val === undefined || val === null) return '';
+    return String(val).replace(/m³\/day|m3\/day|mmscf\/day/gi, '').trim();
+}
+
+function formatTotalWithUnit(val) {
+    const clean = stripUnitText(val);
+    return (!clean || clean === '-') ? '-' : `${clean} m³/day`;
+}
+
+function formatMmscfWithUnit(val) {
+    const clean = stripUnitText(val);
+    return (!clean || clean === '-') ? '-' : `${clean} mmscf/day`;
 }
 
 function buildFiveBoxesContent(recordData) {
@@ -421,8 +436,8 @@ function buildFiveBoxesContent(recordData) {
         `,
         results: `
             <div class="ltr-transparent-box" style="color:#15803d; font-weight:900;">
-                <div style="white-space:nowrap;">TOTAL: ${d.total || '-'}</div>
-                <div style="white-space:nowrap;">M³/DAY: ${d.m3day || '-'}</div>
+                <div style="white-space:nowrap;">TOTAL: ${formatTotalWithUnit(d.total)}</div>
+                <div style="white-space:nowrap;">${formatMmscfWithUnit(d.m3day)}</div>
             </div>
         `,
         notes: `
@@ -605,7 +620,7 @@ function drawRoundedRectCanvas(ctx, x, y, w, h, r) {
 }
 
 function drawStatusPillCanvas(ctx, isOn, x, y, fontPx) {
-    const text = isOn ? '✓ تشغيل (ON)' : '✕ إطفاء (OFF)';
+    const text = isOn ? '✓ بالعمل' : '✕ متوقفة';
     ctx.save();
     ctx.direction = 'rtl';
     ctx.font = `900 ${fontPx}px 'Cairo', 'Plus Jakarta Sans', sans-serif`;
@@ -854,8 +869,8 @@ async function renderHighResReadingSheetBlob(recordData) {
             drawLtrSolar('Solar B', d.solarB);
             ctx.restore();
         } else if (key === 'results') {
-            const line1 = `TOTAL: ${d.total || '-'}`;
-            const line2 = `M³/DAY: ${d.m3day || '-'}`;
+            const line1 = `TOTAL: ${formatTotalWithUnit(d.total)}`;
+            const line2 = `${formatMmscfWithUnit(d.m3day)}`;
 
             ctx.save();
             ctx.direction = 'ltr';
@@ -2380,9 +2395,9 @@ function calculate() {
     const box2 = document.getElementById('box2');
     if (filledCount === hours.length) {
         const result1 = sum * 2;
-        const result2 = result1 * 37.226;
-        document.getElementById('finalResult1').value = formatNumber(result1);
-        document.getElementById('finalResult2').value = formatNumber(result2);
+        const result2 = (result1 * 35.3147) / 1000000;
+        document.getElementById('finalResult1').value = `${formatNumber(result1)} m³/day`;
+        document.getElementById('finalResult2').value = `${formatNumber(result2)} mmscf/day`;
         box1.classList.add('active-result');
         box2.classList.add('active-result');
     } else {
@@ -2544,7 +2559,9 @@ function resetFormInputsOnly(shouldSave = false) {
 
 function parseNumericMetric(val) {
     if (val === undefined || val === null) return null;
-    const cleaned = String(val).replace(/,/g, '').trim();
+    const cleaned = String(val)
+        .replace(/m³\/day|m3\/day|mmscf\/day|,/gi, '')
+        .trim();
     if (!cleaned || cleaned === '-') return null;
     const num = Number(cleaned);
     return isNaN(num) ? null : num;
@@ -2664,8 +2681,8 @@ function copyCustomDateRangeSummary(fromVal, toVal) {
         `من تاريخ: ${fromVal}\n` +
         `إلى تاريخ: ${toVal}\n` +
         `عدد الأيام المحتسبة: ${stats.completedDaysCount} من ${stats.daysCount} يوم\n` +
-        `مجموع TOTAL: ${stats.formattedTotal}\n` +
-        `المتراكم الكلي M³/DAY: ${stats.formattedM3Day}`;
+        `مجموع TOTAL: ${stats.formattedTotal} m³/day\n` +
+        `المتراكم الكلي: ${stats.formattedM3Day} mmscf/day`;
 
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(summaryText)
@@ -2714,12 +2731,12 @@ function buildCustomRangeCalculatorElement() {
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                     <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
-                        <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للفترة</div>
-                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal}</div>
+                        <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL (m³/day)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} m³/day</div>
                     </div>
                     <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
-                        <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي M³/DAY</div>
-                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day}</div>
+                        <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (mmscf/day)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} mmscf/day</div>
                     </div>
                 </div>
                 <div style="font-size:11.5px; color:#334155; font-weight:700; margin-top:8px;">
@@ -2764,8 +2781,8 @@ function buildArchiveDayCardElement(d) {
     card.className = 'archive-card';
     card.innerHTML = `
         <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: ${d.date}</h4>
-        <p><strong>TOTAL:</strong> ${d.total || '-'}</p>
-        <p><strong>M³/DAY:</strong> ${d.m3day || '-'}</p>
+        <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
+        <p><strong>mmscf/day:</strong> ${formatMmscfWithUnit(d.m3day)}</p>
     `;
     card.onclick = () => showArchiveDetailModal(d);
     return card;
@@ -2855,12 +2872,12 @@ function renderArchiveSectionContent() {
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                 <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
-                    <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للشهر كامل</div>
-                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal}</div>
+                    <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للشهر (m³/day)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} m³/day</div>
                 </div>
                 <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
-                    <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي M³/DAY للشهر</div>
-                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day}</div>
+                    <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (mmscf/day)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} mmscf/day</div>
                 </div>
             </div>
             <div style="font-size:11.5px; color:#475569; font-weight:700; margin-top:8px;">
@@ -2898,8 +2915,8 @@ function renderArchiveSectionContent() {
                     <h4 style="margin:0; color:#0f172a;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${mTitle} (${mKey})</h4>
                     <span style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px;">${mDays.length} يوم • فتح الملف</span>
                 </div>
-                <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal}</span></p>
-                <p><strong>المتراكم M³/DAY الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day}</span></p>
+                <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} m³/day</span></p>
+                <p><strong>المتراكم الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day} mmscf/day</span></p>
             `;
             folderCard.onclick = () => openCompletedMonthFolder(mKey);
             container.appendChild(folderCard);
@@ -2956,10 +2973,10 @@ function computeTotalsFromFlowsArray(flowsArr) {
     }
     if (filledCount === hours.length) {
         const result1 = sum * 2;
-        const result2 = result1 * 37.226;
+        const result2 = (result1 * 35.3147) / 1000000;
         return {
-            total: formatNumber(result1),
-            m3day: formatNumber(result2)
+            total: `${formatNumber(result1)} m³/day`,
+            m3day: `${formatNumber(result2)} mmscf/day`
         };
     }
     return {
@@ -3047,8 +3064,8 @@ function renderArchiveReadOnlyView(d) {
 
     html += `
         <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:right;">
-            <p style="color:#15803d; font-weight:900;">TOTAL: ${d.total}</p>
-            <p style="color:#15803d; font-weight:900;">M³/DAY: ${d.m3day}</p>
+            <p style="color:#15803d; font-weight:900;">TOTAL: ${formatTotalWithUnit(d.total)}</p>
+            <p style="color:#15803d; font-weight:900;">mmscf/day: ${formatMmscfWithUnit(d.m3day)}</p>
         </div>
     `;
 
@@ -3099,8 +3116,8 @@ function enterArchiveEditMode() {
             <div>
                 <label>كابسة القطري (Qutry Compressor):</label>
                 <div class="status-buttons">
-                    <button type="button" id="edit-arch-qutry-off" class="status-btn ${editArchiveQutryState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveQutry('off')">✕ إطفاء (OFF)</button>
-                    <button type="button" id="edit-arch-qutry-on" class="status-btn ${editArchiveQutryState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveQutry('on')">✓ تشغيل (ON)</button>
+                    <button type="button" id="edit-arch-qutry-off" class="status-btn ${editArchiveQutryState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveQutry('off')">متوقفة</button>
+                    <button type="button" id="edit-arch-qutry-on" class="status-btn ${editArchiveQutryState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveQutry('on')">بالعمل</button>
                 </div>
             </div>
 
@@ -3118,8 +3135,8 @@ function enterArchiveEditMode() {
             <div>
                 <label>Solar A:</label>
                 <div class="status-buttons">
-                    <button type="button" id="edit-arch-solarA-off" class="status-btn ${editArchiveSolarAState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveSolar('A', 'off')">✕ إطفاء (OFF)</button>
-                    <button type="button" id="edit-arch-solarA-on" class="status-btn ${editArchiveSolarAState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('A', 'on')">✓ تشغيل (ON)</button>
+                    <button type="button" id="edit-arch-solarA-off" class="status-btn ${editArchiveSolarAState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveSolar('A', 'off')">متوقفة</button>
+                    <button type="button" id="edit-arch-solarA-on" class="status-btn ${editArchiveSolarAState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('A', 'on')">بالعمل</button>
                 </div>
                 <div id="edit-arch-solarA-pressures" style="display:${editArchiveSolarAState === 'on' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; direction:ltr;">
                     <input type="number" id="edit-arch-solarA-suc" value="${sucA}" placeholder="Suction" style="padding:7px; font-size:12px; text-align:center;">
@@ -3130,8 +3147,8 @@ function enterArchiveEditMode() {
             <div>
                 <label>Solar B:</label>
                 <div class="status-buttons">
-                    <button type="button" id="edit-arch-solarB-off" class="status-btn ${editArchiveSolarBState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveSolar('B', 'off')">✕ إطفاء (OFF)</button>
-                    <button type="button" id="edit-arch-solarB-on" class="status-btn ${editArchiveSolarBState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('B', 'on')">✓ تشغيل (ON)</button>
+                    <button type="button" id="edit-arch-solarB-off" class="status-btn ${editArchiveSolarBState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveSolar('B', 'off')">متوقفة</button>
+                    <button type="button" id="edit-arch-solarB-on" class="status-btn ${editArchiveSolarBState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('B', 'on')">بالعمل</button>
                 </div>
                 <div id="edit-arch-solarB-pressures" style="display:${editArchiveSolarBState === 'on' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; direction:ltr;">
                     <input type="number" id="edit-arch-solarB-suc" value="${sucB}" placeholder="Suction" style="padding:7px; font-size:12px; text-align:center;">
@@ -3150,8 +3167,8 @@ function enterArchiveEditMode() {
             </div>
 
             <div style="background:#f0fdf4; border:1px solid #22c55e; border-radius:10px; padding:10px; font-size:12.5px; font-weight:900; color:#15803d;">
-                <div>TOTAL: <span id="edit-arch-total-preview">${d.total || '-'}</span></div>
-                <div>M³/DAY: <span id="edit-arch-m3day-preview">${d.m3day || '-'}</span></div>
+                <div>TOTAL: <span id="edit-arch-total-preview">${formatTotalWithUnit(d.total)}</span></div>
+                <div>mmscf/day: <span id="edit-arch-m3day-preview">${formatMmscfWithUnit(d.m3day)}</span></div>
             </div>
 
             <div style="display:flex; gap:8px; margin-top:4px;">
