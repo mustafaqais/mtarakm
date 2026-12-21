@@ -669,6 +669,7 @@ async function renderHighResReadingSheetBlob(recordData) {
     ctx.drawImage(bgImg, 0, 0, canvasW, canvasH);
 
     const pad = Math.round(5 * exportScale);
+    const gap = Math.round(14 * exportScale);
     const dateStr = String(d.date || getActiveShiftDateKey());
     const grids = Array.isArray(d.grids) ? d.grids : [];
     const strats = Array.isArray(d.strats) ? d.strats : [];
@@ -691,21 +692,31 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    // 2. بوكس القراءات (جدول 12 صف بعرض مناسب حتى لا يطغى على السولارات)
+    const eqCfg = sheetBoxLayout.equipment;
+    const eqX = (eqCfg.x / 100) * canvasW;
+    const eqY = (eqCfg.y / 100) * canvasH;
+    const eqFontSize = Math.round((eqCfg.fontSize || 10) * exportScale);
+    const eqBoxW = Math.max(Math.round(canvasW * 0.28), Math.min(Math.round(canvasW * 0.36), canvasW - eqX - pad * 2));
+
+    const rdCfg = sheetBoxLayout.readings;
+    const rdX = (rdCfg.x / 100) * canvasW;
+    const rdY = (rdCfg.y / 100) * canvasH;
+    const rdFontSize = Math.round((rdCfg.fontSize || 11) * exportScale);
+
+    // 2. بوكس القراءات (جدول 12 صف بعرض يحترم موقع المعدات)
     {
-        const cfg = sheetBoxLayout.readings;
-        const x = (cfg.x / 100) * canvasW;
-        const y = (cfg.y / 100) * canvasH;
-        const fSize = Math.round((cfg.fontSize || 11) * exportScale);
-        const tableW = Math.round(canvasW * 0.56);
+        const maxWidthBeforeEq = (eqX > rdX + Math.round(canvasW * 0.35))
+            ? (eqX - rdX - gap)
+            : Math.round(canvasW * 0.54);
+        const tableW = Math.max(Math.round(canvasW * 0.36), Math.min(Math.round(canvasW * 0.54), maxWidthBeforeEq));
         const colW = tableW / 4;
-        const rowH = Math.round(fSize * 1.95);
+        const rowH = Math.round(rdFontSize * 1.95);
 
         const drawRow = (rowIdx, cells, isHeader = false) => {
-            const ry = y + rowIdx * rowH;
+            const ry = rdY + rowIdx * rowH;
             const pal = HOUR_ROW_PALETTE[rowIdx % HOUR_ROW_PALETTE.length];
             cells.forEach((txt, cIdx) => {
-                const cx = x + cIdx * colW;
+                const cx = rdX + cIdx * colW;
                 ctx.fillStyle = isHeader ? '#0f172a' : (cIdx === 0 ? pal.timeBg : pal.bg);
                 drawRoundedRectCanvas(ctx, cx, ry, colW - 2, rowH - 2, 4);
                 ctx.fill();
@@ -717,7 +728,7 @@ async function renderHighResReadingSheetBlob(recordData) {
                 ctx.direction = 'ltr';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(fSize * 0.85)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(rdFontSize * 0.84)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = isHeader ? '#ffffff' : '#0f172a';
                 ctx.fillText(String(txt || '-'), cx + colW / 2, ry + rowH / 2);
                 ctx.restore();
@@ -730,39 +741,30 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
-    // 3. بوكس الخطوط والسولارات (خلفية نظيفة + سولارات رصاصي فاتح + فراغ واضح بين Solar A و Solar B)
+    // 3. بوكس الخطوط والسولارات (بدون مستطيل أبيض يغطي الجدول + فراغ واضح بين Solar A و Solar B)
     {
-        const cfg = sheetBoxLayout.equipment;
-        const startX = (cfg.x / 100) * canvasW;
-        let x = startX;
-        let y = (cfg.y / 100) * canvasH;
-        const fSize = Math.round((cfg.fontSize || 10) * exportScale);
-        const boxW = Math.round(canvasW * 0.36);
-        const lineH = Math.round(fSize * 1.45);
+        let x = eqX;
+        let y = eqY;
+        const lineH = Math.round(eqFontSize * 1.45);
 
         const solarAOn = Boolean(d.solarA && d.solarA.state === 'on');
         const solarBOn = Boolean(d.solarB && d.solarB.state === 'on');
         const solarAH = solarAOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
         const solarBH = solarBOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
-        const totalEquipH = Math.round(lineH * 3.5) + solarAH + solarBH + Math.round(14 * exportScale) + pad * 2;
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-        drawRoundedRectCanvas(ctx, x - pad, y - pad, boxW + pad * 2, totalEquipH, 10);
-        ctx.fill();
 
         const drawStatusTag = (label, isOn, curY) => {
             ctx.save();
             ctx.direction = 'ltr';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
-            ctx.font = `900 ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+            ctx.font = `900 ${Math.round(eqFontSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
             ctx.fillText(`${label}:`, x + pad, curY);
 
             const statusText = isOn ? 'بالعمل' : 'متوقفة';
-            const badgeW = Math.round(fSize * 4.0);
-            const badgeH = Math.round(fSize * 1.3);
-            const badgeX = x + boxW - badgeW - pad;
+            const badgeW = Math.round(eqFontSize * 4.0);
+            const badgeH = Math.round(eqFontSize * 1.3);
+            const badgeX = x + eqBoxW - badgeW - pad;
 
             ctx.fillStyle = isOn ? '#dcfce7' : '#fee2e2';
             drawRoundedRectCanvas(ctx, badgeX, curY - 2, badgeW, badgeH, 6);
@@ -775,7 +777,7 @@ async function renderHighResReadingSheetBlob(recordData) {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = isOn ? '#15803d' : '#b91c1c';
-            ctx.font = `800 ${Math.round(fSize * 0.84)}px 'Cairo', sans-serif`;
+            ctx.font = `800 ${Math.round(eqFontSize * 0.84)}px 'Cairo', sans-serif`;
             ctx.fillText(statusText, badgeX + badgeW / 2, curY - 2 + badgeH / 2);
             ctx.restore();
         };
@@ -787,7 +789,7 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.direction = 'ltr';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.font = `800 ${Math.round(fSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+        ctx.font = `800 ${Math.round(eqFontSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
         ctx.fillText(`National Line: ${d.national || '-'}`, x + pad, y);
         y += lineH;
@@ -801,7 +803,7 @@ async function renderHighResReadingSheetBlob(recordData) {
             const dis = (solarObj && solarObj.dis) ? solarObj.dis : '-';
 
             ctx.fillStyle = '#f1f5f9';
-            drawRoundedRectCanvas(ctx, x, y, boxW, blockH, 8);
+            drawRoundedRectCanvas(ctx, x, y, eqBoxW, blockH, 8);
             ctx.fill();
             ctx.strokeStyle = '#cbd5e1';
             ctx.lineWidth = Math.max(1, exportScale * 0.8);
@@ -813,14 +815,14 @@ async function renderHighResReadingSheetBlob(recordData) {
                 ctx.direction = 'ltr';
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'top';
-                ctx.font = `700 ${Math.round(fSize * 0.88)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
+                ctx.font = `700 ${Math.round(eqFontSize * 0.88)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = '#334155';
                 ctx.fillText(`Suction: ${suc}`, x + pad * 2, y + pad + lineH);
                 ctx.fillText(`Discharge: ${dis}`, x + pad * 2, y + pad + lineH * 2);
                 ctx.restore();
             }
 
-            y += blockH + Math.round(14 * exportScale);
+            y += blockH + gap;
         };
 
         drawSolarBlock('Solar A', d.solarA, solarAH);
