@@ -555,6 +555,9 @@ function resetSheetLayoutToDefault() {
 }
 
 function openPrintableSheetForData(recordData) {
+    // إغلاق نافذة تفاصيل الأرشيف إن كانت مفتوحة حتى تظهر المعاينة مباشرة
+    closeArchiveModal();
+
     if (!currentReadingSheetTemplateImage) {
         if (hasAdminPanelAccess(currentEmployee)) {
             alert('⚠️ لم يتم تثبيت (صورة ورقة القرائات) بعد. افتح أيقونة (صورة ورقة القرائات) لاختيارها وتثبيتها أولاً.');
