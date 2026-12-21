@@ -206,8 +206,8 @@
                     <div class="op-group">
                         <label>كابسة القطري (Qutry Compressor):</label>
                         <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="qutry_off" onclick="setQutryStatus('off')">متوقفة (OFF)</button>
-                            <button type="button" class="status-btn" id="qutry_on" onclick="setQutryStatus('on')">بالعمل (ON)</button>
+                            <button type="button" class="status-btn active-off" id="qutry_off" onclick="setQutryStatus('off')">متوقفة</button>
+                            <button type="button" class="status-btn" id="qutry_on" onclick="setQutryStatus('on')">بالعمل</button>
                         </div>
                     </div>
 
@@ -225,8 +225,8 @@
                     <div class="op-group">
                         <label>سولر A (Solar A):</label>
                         <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="solarA_off" onclick="setSolarStatus('A', 'off')">متوقفة (OFF)</button>
-                            <button type="button" class="status-btn" id="solarA_on" onclick="setSolarStatus('A', 'on')">بالعمل (ON)</button>
+                            <button type="button" class="status-btn active-off" id="solarA_off" onclick="setSolarStatus('A', 'off')">متوقفة</button>
+                            <button type="button" class="status-btn" id="solarA_on" onclick="setSolarStatus('A', 'on')">بالعمل</button>
                         </div>
                         <div class="pressures-row" id="solarA_pressures">
                             <input type="number" id="solarA_suc" placeholder="Suction" oninput="autoSaveToday()">
@@ -237,8 +237,8 @@
                     <div class="op-group">
                         <label>سولر B (Solar B):</label>
                         <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="solarB_off" onclick="setSolarStatus('B', 'off')">متوقفة (OFF)</button>
-                            <button type="button" class="status-btn" id="solarB_on" onclick="setSolarStatus('B', 'on')">بالعمل (ON)</button>
+                            <button type="button" class="status-btn active-off" id="solarB_off" onclick="setSolarStatus('B', 'off')">متوقفة</button>
+                            <button type="button" class="status-btn" id="solarB_on" onclick="setSolarStatus('B', 'on')">بالعمل</button>
                         </div>
                         <div class="pressures-row" id="solarB_pressures">
                             <input type="number" id="solarB_suc" placeholder="Suction" oninput="autoSaveToday()">
@@ -254,12 +254,12 @@
 
                 <div class="results-wrapper">
                     <div class="result-box" id="box1">
-                        <label>TOTAL</label>
+                        <label>TOTAL (m³/day)</label>
                         <input type="text" id="finalResult1" readonly value="-">
                     </div>
 
                     <div class="result-box primary-result" id="box2">
-                        <label>M³/DAY</label>
+                        <label>mmscf/day</label>
                         <input type="text" id="finalResult2" readonly value="-">
                     </div>
                 </div>
