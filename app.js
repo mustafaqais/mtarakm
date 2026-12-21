@@ -31,8 +31,8 @@ const RESPONSIBILITY_ROLES = [
 const BOX_KEYS = ["dateShift", "readings", "equipment", "results", "notes"];
 
 const HOUR_ROW_PALETTE = [
-    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" },
-    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }
+    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" }, // رصاصي فاتح
+    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }  // أبيض
 ];
 
 const ARABIC_MONTH_NAMES = {
@@ -2833,8 +2833,8 @@ function renderArchiveReadOnlyView(d) {
             <p><strong>كابسة القطري:</strong> ${formatStatusBadgeHtml(d.qutry === 'on')}</p>
             <p style="margin-top:4px;"><strong>الخط الوطني:</strong> ${d.national || '-'}</p>
             <p><strong>الخط الإيراني:</strong> ${d.iranian || '-'}</p>
-            <div style="margin-top:6px;">${buildSolarUnitHtml('Solar A', d.solarA)}</div>
-            <div style="margin-top:4px;">${buildSolarUnitHtml('Solar B', d.solarB)}</div>
+            <div style="margin-top:8px;">${buildSolarUnitHtml('Solar A', d.solarA)}</div>
+            <div>${buildSolarUnitHtml('Solar B', d.solarB)}</div>
             <p style="margin-top:6px;"><strong>الملاحظات:</strong> ${d.notes || '-'}</p>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:5px; flex-wrap:wrap;">
