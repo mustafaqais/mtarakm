@@ -404,7 +404,7 @@ function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
     const rawStr = String(num)
         .replace(/mmscf\/day|m³\/day|m3\/day/gi, '')
-        .replace(/,/g, '.')
+        .replace(/,/g, '')
         .trim();
     if (!rawStr || rawStr === '-') return '-';
 
@@ -413,19 +413,7 @@ function formatMmscfFourDigits(num) {
     if (numericVal === 0) return '0';
 
     const normalizedVal = numericVal >= 1000000 ? numericVal / 1000000 : numericVal;
-
-    if (normalizedVal < 100) {
-        const fixed1 = normalizedVal.toFixed(1);
-        return fixed1.replace('.', ',');
-    }
-
-    const fixed2 = normalizedVal.toFixed(2);
-    const parts = fixed2.split('.');
-    const intPart = parts[0];
-    if (intPart.length >= 4) {
-        return intPart.slice(0, 4);
-    }
-    return `${intPart},${parts[1].slice(0, Math.max(0, 4 - intPart.length))}`.replace(/,$/, '');
+    return Number(normalizedVal.toFixed(2)).toString();
 }
 
 function formatMmscfWithUnit(val) {
