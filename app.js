@@ -31,8 +31,8 @@ const RESPONSIBILITY_ROLES = [
 const BOX_KEYS = ["dateShift", "readings", "equipment", "results", "notes"];
 
 const HOUR_ROW_PALETTE = [
-    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" }, // رصاصي فاتح
-    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }  // أبيض
+    { bg: "#f1f5f9", timeBg: "#e2e8f0", flowColor: "#0f172a" },
+    { bg: "#ffffff", timeBg: "#f8fafc", flowColor: "#0f172a" }
 ];
 
 const ARABIC_MONTH_NAMES = {
@@ -1656,22 +1656,39 @@ async function handleLogin(e) {
     const identifier = document.getElementById('login-identifier').value.trim();
     const pass = document.getElementById('login-pass').value.trim();
 
+    if (!identifier || !pass) {
+        alert('⚠️ يرجى إدخال البيانات وكلمة المرور.');
+        return;
+    }
+
     await ensureFirebaseSession();
 
-    if (identifier.toLowerCase().includes("@") || identifier.toLowerCase() === FOUNDER_EMAIL.toLowerCase()) {
-        if (identifier.toLowerCase() === FOUNDER_EMAIL.toLowerCase()) {
-            auth.signInWithEmailAndPassword(identifier, pass)
-                .then(res => {
-                    currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: res.user.email, isFounder: true };
-                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
-                    checkUserRoleAndRedirect();
-                })
-                .catch(async () => {
-                    await ensureFirebaseSession();
-                    currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: FOUNDER_EMAIL, isFounder: true };
-                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
-                    checkUserRoleAndRedirect();
-                });
+    const isFounderEmail = identifier.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+    if (isFounderEmail || identifier.includes("@")) {
+        if (isFounderEmail) {
+            try {
+                const res = await auth.signInWithEmailAndPassword(identifier, pass);
+                currentEmployee = {
+                    name: "المهندس مصطفى قيس قاسم",
+                    email: res.user.email || FOUNDER_EMAIL,
+                    isFounder: true
+                };
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+                await checkUserRoleAndRedirect();
+            } catch (authErr) {
+                if (authErr && (authErr.code === 'auth/wrong-password' || authErr.code === 'auth/invalid-credential')) {
+                    alert('❌ كلمة المرور الخاصة بحساب المؤسس غير صحيحة.');
+                    return;
+                }
+                await ensureFirebaseSession();
+                currentEmployee = {
+                    name: "المهندس مصطفى قيس قاسم",
+                    email: FOUNDER_EMAIL,
+                    isFounder: true
+                };
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+                await checkUserRoleAndRedirect();
+            }
             return;
         }
     }
