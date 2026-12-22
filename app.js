@@ -376,7 +376,7 @@ function formatTotalWithUnit(val) {
 
 function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
-    const rawStr = String(num).replace(/,/g, '').trim();
+    const rawStr = String(num).replace(/,/g, '.').trim();
     if (!rawStr || rawStr === '-') return '-';
 
     const numericVal = parseFloat(rawStr);
