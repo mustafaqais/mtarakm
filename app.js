@@ -106,6 +106,32 @@ let customRangeFilter = {
     toDate: ''
 };
 
+function safeLocalStorageGet(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch (e) {
+        return null;
+    }
+}
+
+function safeLocalStorageSet(key, value) {
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch (e) {
+        console.warn("LocalStorage write skipped (quota/blocked):", key, e.message);
+        return false;
+    }
+}
+
+function safeLocalStorageRemove(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch (e) {
+        console.warn("LocalStorage remove skipped:", key, e.message);
+    }
+}
+
 document.addEventListener("click", function(e) {
     if (!e.target.closest(".emp-dots-wrapper")) {
         document.querySelectorAll(".emp-menu-list.show").forEach(menu => menu.classList.remove("show"));
@@ -376,7 +402,10 @@ function formatTotalWithUnit(val) {
 
 function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
-    const rawStr = String(num).replace(/,/g, '.').trim();
+    const rawStr = String(num)
+        .replace(/mmscf\/day|m³\/day|m3\/day/gi, '')
+        .replace(/,/g, '.')
+        .trim();
     if (!rawStr || rawStr === '-') return '-';
 
     const numericVal = parseFloat(rawStr);
@@ -384,16 +413,19 @@ function formatMmscfFourDigits(num) {
     if (numericVal === 0) return '0';
 
     const normalizedVal = numericVal >= 1000000 ? numericVal / 1000000 : numericVal;
-    const digitsOnly = String(normalizedVal).replace(/[^0-9]/g, '');
-    if (!digitsOnly) return '-';
 
-    if (normalizedVal >= 100) {
-        const four = digitsOnly.slice(0, 4);
-        return four.length <= 3 ? four : `${four.slice(0, 3)},${four.slice(3)}`;
-    } else {
-        const three = digitsOnly.slice(0, 3);
-        return three.length <= 2 ? three : `${three.slice(0, 2)},${three.slice(2)}`;
+    if (normalizedVal < 100) {
+        const fixed1 = normalizedVal.toFixed(1);
+        return fixed1.replace('.', ',');
     }
+
+    const fixed2 = normalizedVal.toFixed(2);
+    const parts = fixed2.split('.');
+    const intPart = parts[0];
+    if (intPart.length >= 4) {
+        return intPart.slice(0, 4);
+    }
+    return `${intPart},${parts[1].slice(0, Math.max(0, 4 - intPart.length))}`.replace(/,$/, '');
 }
 
 function formatMmscfWithUnit(val) {
@@ -700,7 +732,6 @@ async function renderHighResReadingSheetBlob(recordData) {
     const flows = Array.isArray(d.flows) ? d.flows : [];
     const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
 
-    // 1. بوكس التاريخ
     {
         const cfg = sheetBoxLayout.dateShift;
         const x = (cfg.x / 100) * canvasW;
@@ -727,7 +758,6 @@ async function renderHighResReadingSheetBlob(recordData) {
     const rdY = (rdCfg.y / 100) * canvasH;
     const rdFontSize = Math.round((rdCfg.fontSize || 11) * exportScale);
 
-    // 2. بوكس القراءات (جدول 12 صف بعرض يحترم موقع المعدات)
     {
         const maxWidthBeforeEq = (eqX > rdX + Math.round(canvasW * 0.35))
             ? (eqX - rdX - gap)
@@ -765,7 +795,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
-    // 3. بوكس الخطوط والسولارات
     {
         let x = eqX;
         let y = eqY;
@@ -853,7 +882,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         drawSolarBlock('Solar B', d.solarB, solarBH);
     }
 
-    // 4. بوكس النتائج الحسابية
     {
         const cfg = sheetBoxLayout.results;
         const x = (cfg.x / 100) * canvasW;
@@ -872,7 +900,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    // 5. بوكس الملاحظات
     {
         const cfg = sheetBoxLayout.notes;
         const x = (cfg.x / 100) * canvasW;
@@ -1365,7 +1392,7 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
     }
 
     await db.collection("active_shift_gas").doc(shiftKeyToArchive).delete().catch(() => {});
-    localStorage.removeItem('shift_data_gas_' + shiftKeyToArchive);
+    safeLocalStorageRemove('shift_data_gas_' + shiftKeyToArchive);
 }
 
 async function checkAndRunAutoArchiveAt630() {
@@ -1376,9 +1403,9 @@ async function checkAndRunAutoArchiveAt630() {
     if (totalMinutes < 390) return;
 
     const currentShiftKey = getActiveShiftDateKey(now);
-    const lastAutoArchivedForKey = localStorage.getItem('last_auto_archived_shift_key');
+    const lastAutoArchivedForKey = safeLocalStorageGet('last_auto_archived_shift_key');
     const prevShiftKey = getPreviousShiftDateKey(currentShiftKey);
-    const localPrevDataRaw = localStorage.getItem('shift_data_gas_' + prevShiftKey);
+    const localPrevDataRaw = safeLocalStorageGet('shift_data_gas_' + prevShiftKey);
 
     let prevDocExists = false;
     if (lastAutoArchivedForKey !== currentShiftKey) {
@@ -1401,7 +1428,7 @@ async function checkAndRunAutoArchiveAt630() {
             }
 
             await archiveShiftKeyDirectly(prevShiftKey, localPrevData);
-            localStorage.setItem('last_auto_archived_shift_key', currentShiftKey);
+            safeLocalStorageSet('last_auto_archived_shift_key', currentShiftKey);
 
             if (activeWatchedDateKey && activeWatchedDateKey !== currentShiftKey) {
                 if (unsubscribeLiveShift) {
@@ -1420,7 +1447,7 @@ async function checkAndRunAutoArchiveAt630() {
             const activeTodaySnap = await db.collection("active_shift_gas").doc(currentShiftKey).get().catch(() => null);
             if (activeTodaySnap && activeTodaySnap.exists) {
                 const freshData = activeTodaySnap.data();
-                localStorage.setItem('shift_data_gas_' + currentShiftKey, JSON.stringify(freshData));
+                safeLocalStorageSet('shift_data_gas_' + currentShiftKey, JSON.stringify(freshData));
                 applyShiftDataToUI(freshData, true);
             } else {
                 resetFormInputsOnly(false);
@@ -1450,7 +1477,7 @@ function attachLiveShiftListener(dateKey) {
         .onSnapshot((docSnapshot) => {
             if (docSnapshot.exists) {
                 const remoteData = docSnapshot.data();
-                localStorage.setItem('shift_data_gas_' + dateKey, JSON.stringify(remoteData));
+                safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(remoteData));
                 applyShiftDataToUI(remoteData);
             } else if (!isAutoArchivingInProgress) {
                 resetFormInputsOnly(false);
@@ -1484,10 +1511,10 @@ async function refreshTodayReadings() {
 
         if (docSnap && docSnap.exists) {
             const latestData = docSnap.data();
-            localStorage.setItem('shift_data_gas_' + dateKey, JSON.stringify(latestData));
+            safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(latestData));
             applyShiftDataToUI(latestData, true);
         } else {
-            const cached = localStorage.getItem('shift_data_gas_' + dateKey);
+            const cached = safeLocalStorageGet('shift_data_gas_' + dateKey);
             if (cached) {
                 applyShiftDataToUI(JSON.parse(cached), true);
             } else {
@@ -1545,13 +1572,13 @@ window.onload = async function() {
         checkAndRunAutoArchiveAt630();
     }, 15000);
 
-    let savedUser = localStorage.getItem('active_employee_session_gas');
+    let savedUser = safeLocalStorageGet('active_employee_session_gas');
     if (savedUser) {
         let parsedUser = JSON.parse(savedUser);
         const checked = await verifyEmployeeSessionFromDB(parsedUser);
 
         if (!checked || checked.invalid) {
-            localStorage.removeItem('active_employee_session_gas');
+            safeLocalStorageRemove('active_employee_session_gas');
             currentEmployee = null;
             renderDashboardPinnedImageUI(currentPinnedHeaderImage);
             switchTab('login-section');
@@ -1564,7 +1591,7 @@ window.onload = async function() {
         }
 
         currentEmployee = checked;
-        localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+        safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
         checkUserRoleAndRedirect();
     } else {
         renderDashboardPinnedImageUI(currentPinnedHeaderImage);
@@ -1581,7 +1608,7 @@ async function checkUserRoleAndRedirect() {
 
     const checked = await verifyEmployeeSessionFromDB(currentEmployee);
     if (!checked || checked.invalid) {
-        localStorage.removeItem('active_employee_session_gas');
+        safeLocalStorageRemove('active_employee_session_gas');
         currentEmployee = null;
         renderDashboardPinnedImageUI(currentPinnedHeaderImage);
         switchTab('login-section');
@@ -1589,7 +1616,7 @@ async function checkUserRoleAndRedirect() {
         return;
     }
     currentEmployee = checked;
-    localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
     applyAdminLabelsForCurrentUser();
     attachLiveShiftListener(getActiveShiftDateKey());
     startGeofenceTracking();
@@ -1636,13 +1663,13 @@ async function handleLogin(e) {
             auth.signInWithEmailAndPassword(identifier, pass)
                 .then(res => {
                     currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: res.user.email, isFounder: true };
-                    localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
                     checkUserRoleAndRedirect();
                 })
                 .catch(async () => {
                     await ensureFirebaseSession();
                     currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: FOUNDER_EMAIL, isFounder: true };
-                    localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
                     checkUserRoleAndRedirect();
                 });
             return;
@@ -1660,27 +1687,27 @@ async function handleLogin(e) {
             });
 
             if (!foundEmp) {
-                localStorage.removeItem('active_employee_session_gas');
+                safeLocalStorageRemove('active_employee_session_gas');
                 currentEmployee = null;
                 alert('❌ خطأ: رقم الهاتف أو كلمة المرور غير صحيحة أو تم حذف الحساب.');
                 return;
             }
 
             if (foundEmp.status === 'pending') {
-                localStorage.removeItem('active_employee_session_gas');
+                safeLocalStorageRemove('active_employee_session_gas');
                 currentEmployee = null;
                 alert('⏳ طلب حسابك قيد المراجعة أو تم إيقاف قبوله وبانتظار الموافقة.');
                 return;
             }
             if (foundEmp.status === 'rejected') {
-                localStorage.removeItem('active_employee_session_gas');
+                safeLocalStorageRemove('active_employee_session_gas');
                 currentEmployee = null;
                 alert('❌ عذراً، تم رفض طلب انضمامك.');
                 return;
             }
 
             currentEmployee = foundEmp;
-            localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+            safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
             checkUserRoleAndRedirect();
         })
         .catch(err => {
@@ -1780,7 +1807,7 @@ function logout() {
         navigator.geolocation.clearWatch(geoWatchId);
         geoWatchId = null;
     }
-    localStorage.removeItem('active_employee_session_gas');
+    safeLocalStorageRemove('active_employee_session_gas');
     currentEmployee = null;
     renderDashboardPinnedImageUI(currentPinnedHeaderImage);
     switchTab('login-section');
@@ -2205,7 +2232,7 @@ async function assignEmployeeRole(newRole) {
 
                 if (currentEmployee && currentEmployee.id === existingGtuHead.id) {
                     currentEmployee.responsibility = '';
-                    localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
                 }
 
                 closeResponsibilityModal();
@@ -2230,7 +2257,7 @@ async function assignEmployeeRole(newRole) {
             emp.responsibility = newRole;
             if (currentEmployee && currentEmployee.id === emp.id) {
                 currentEmployee.responsibility = newRole;
-                localStorage.setItem('active_employee_session_gas', JSON.stringify(currentEmployee));
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
             }
             closeResponsibilityModal();
             renderFounderEmployeesByActiveTab();
@@ -2280,7 +2307,7 @@ async function openTodayForm() {
     applyDutyPermissionToTodayForm(dateKey);
     switchTab('today-form-section');
 
-    let savedTodayData = localStorage.getItem('shift_data_gas_' + dateKey);
+    let savedTodayData = safeLocalStorageGet('shift_data_gas_' + dateKey);
     if (savedTodayData) {
         try {
             let parsed = JSON.parse(savedTodayData);
@@ -2415,7 +2442,7 @@ function autoSaveToday() {
     if (!isUserAllowedToEnterReadings(dateKey)) return;
 
     const data = collectCurrentFormData();
-    localStorage.setItem('shift_data_gas_' + dateKey, JSON.stringify(data));
+    safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(data));
     attachLiveShiftListener(dateKey);
 
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
