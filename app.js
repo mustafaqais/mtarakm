@@ -375,20 +375,19 @@ function formatTotalWithUnit(val) {
 }
 
 function formatMmscfFourDigits(num) {
-    if (num === null || num === undefined || isNaN(Number(num))) return '-';
-    const n = Number(num);
-    if (n === 0) return '0';
-    const preciseStr = n.toPrecision(4);
-    const parsed = Number(preciseStr);
-    return parsed.toLocaleString('en-US', { maximumFractionDigits: 4 });
+    if (num === null || num === undefined) return '-';
+    const digitsOnly = String(num).replace(/[^0-9]/g, '');
+    if (!digitsOnly) return '-';
+    const firstFour = digitsOnly.slice(0, 4);
+    if (firstFour.length <= 3) return firstFour;
+    return `${firstFour.slice(0, 3)},${firstFour.slice(3)}`;
 }
 
 function formatMmscfWithUnit(val) {
     const clean = stripUnitText(val);
     if (!clean || clean === '-') return '-';
-    const num = Number(clean.replace(/,/g, ''));
-    const formatted = isNaN(num) ? clean : formatMmscfFourDigits(num);
-    return `${formatted} MMSCF/DAY`;
+    const formatted = formatMmscfFourDigits(clean);
+    return formatted === '-' ? '-' : `${formatted} MMSCF/DAY`;
 }
 
 function buildFiveBoxesContent(recordData) {
