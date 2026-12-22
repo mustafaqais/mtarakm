@@ -374,9 +374,21 @@ function formatTotalWithUnit(val) {
     return (!clean || clean === '-') ? '-' : `${clean} M³/DAY`;
 }
 
+function formatMmscfFourDigits(num) {
+    if (num === null || num === undefined || isNaN(Number(num))) return '-';
+    const n = Number(num);
+    if (n === 0) return '0';
+    const preciseStr = n.toPrecision(4);
+    const parsed = Number(preciseStr);
+    return parsed.toLocaleString('en-US', { maximumFractionDigits: 4 });
+}
+
 function formatMmscfWithUnit(val) {
     const clean = stripUnitText(val);
-    return (!clean || clean === '-') ? '-' : `${clean} MMSCF/DAY`;
+    if (!clean || clean === '-') return '-';
+    const num = Number(clean.replace(/,/g, ''));
+    const formatted = isNaN(num) ? clean : formatMmscfFourDigits(num);
+    return `${formatted} MMSCF/DAY`;
 }
 
 function buildFiveBoxesContent(recordData) {
@@ -741,7 +753,7 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
-    // 3. بوكس الخطوط والسولارات (بدون مستطيل أبيض يغطي الجدول + فراغ واضح بين Solar A و Solar B)
+    // 3. بوكس الخطوط والسولارات
     {
         let x = eqX;
         let y = eqY;
@@ -2338,7 +2350,7 @@ function calculate() {
         const result1 = sum * 2;
         const result2 = (result1 * 35.3147) / 1000000;
         document.getElementById('finalResult1').value = `${formatNumber(result1)} M³/DAY`;
-        document.getElementById('finalResult2').value = `${formatNumber(result2)} MMSCF/DAY`;
+        document.getElementById('finalResult2').value = `${formatMmscfFourDigits(result2)} MMSCF/DAY`;
         box1.classList.add('active-result');
         box2.classList.add('active-result');
     } else {
@@ -2563,7 +2575,7 @@ function computeMonthCumulativeStats(recordsList) {
         totalSum,
         m3daySum,
         formattedTotal: formatNumber(totalSum),
-        formattedM3Day: formatNumber(m3daySum)
+        formattedM3Day: formatMmscfFourDigits(m3daySum)
     };
 }
 
@@ -2917,7 +2929,7 @@ function computeTotalsFromFlowsArray(flowsArr) {
         const result2 = (result1 * 35.3147) / 1000000;
         return {
             total: `${formatNumber(result1)} M³/DAY`,
-            m3day: `${formatNumber(result2)} MMSCF/DAY`
+            m3day: `${formatMmscfFourDigits(result2)} MMSCF/DAY`
         };
     }
     return {
