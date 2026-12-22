@@ -133,9 +133,6 @@ function safeLocalStorageRemove(key) {
 }
 
 document.addEventListener("click", function(e) {
-    if (!e.target.closest(".emp-dots-wrapper")) {
-        document.querySelectorAll(".emp-menu-list.show").forEach(menu => menu.classList.remove("show"));
-    }
     if (!e.target.closest(".menu-dropdown-container")) {
         const mainDrop = document.getElementById("dropdownMenu");
         if (mainDrop) mainDrop.classList.remove("show");
@@ -1864,18 +1861,81 @@ function togglePass(id, el) {
     el.textContent = input.type === "password" ? "إظهار" : "إخفاء";
 }
 function switchTab(id) {
+    closeEmployeeActionMenu();
     document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
     document.getElementById(id).classList.add('active');
 }
 
-function toggleEmpDotsMenu(event, menuId) {
-    event.stopPropagation();
-    const targetMenu = document.getElementById(menuId);
-    const wasOpen = targetMenu && targetMenu.classList.contains("show");
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
-    if (targetMenu && !wasOpen) {
-        targetMenu.classList.add("show");
-    }
+function openEmployeeActionMenu(event, empId) {
+    if (event) event.stopPropagation();
+    const emp = founderEmployeesCache.find(e => e.id === empId);
+    if (!emp) return;
+
+    const backdrop = document.getElementById('empMenuBackdrop');
+    const sheet = document.getElementById('empActionSheet');
+    const titleEl = document.getElementById('empActionSheetTitle');
+    const itemsEl = document.getElementById('empActionSheetItems');
+    if (!backdrop || !sheet || !titleEl || !itemsEl) return;
+
+    const isApproved = emp.status === 'approved';
+    const isRejected = emp.status === 'rejected';
+    const isGov = isGovernorateStaff(emp);
+    const safeName = escapeJsString(emp.name);
+
+    titleEl.innerHTML = `<i class="fa-solid fa-user-gear" style="color:#0d9488; margin-left:6px;"></i> خيارات: ${emp.name}`;
+    itemsEl.innerHTML = `
+        ${isApproved ? `
+            <button type="button" class="emp-menu-item" style="color:#0284c7;" onclick="closeEmployeeActionMenu(); openShiftGroupModal('${emp.id}')">
+                <i class="fa-solid fa-right-left"></i> نقل / تحديد الوجبة
+            </button>
+            ${!isGov ? `
+                <button type="button" class="emp-menu-item" style="color:#7e22ce;" onclick="closeEmployeeActionMenu(); quickMoveToGovernorateStaff('${emp.id}')">
+                    <i class="fa-solid fa-map-location-dot"></i> نقل إلى كادر المحافظات
+                </button>
+            ` : ''}
+        ` : ''}
+        <button type="button" class="emp-menu-item" style="color:#0d9488;" onclick="closeEmployeeActionMenu(); openResponsibilityModal('${emp.id}')">
+            <i class="fa-solid fa-user-shield"></i> إضافة مسؤولية
+        </button>
+        ${emp.idImage ? `
+            <button type="button" class="emp-menu-item" style="color:#0284c7;" onclick="closeEmployeeActionMenu(); viewIdImage('${emp.idImage}')">
+                <i class="fa-solid fa-id-card"></i> عرض الهوية
+            </button>
+        ` : ''}
+        <div class="emp-menu-divider"></div>
+        ${!isApproved ? `
+            <button type="button" class="emp-menu-item" style="color:#16a34a;" onclick="closeEmployeeActionMenu(); updateEmpStatus('${emp.id}', 'approved')">
+                <i class="fa-solid fa-check"></i> موافق (نقل للموظفين)
+            </button>
+        ` : `
+            <button type="button" class="emp-menu-item" style="color:#475569;" onclick="closeEmployeeActionMenu(); updateEmpStatus('${emp.id}', 'pending')">
+                <i class="fa-solid fa-rotate-left"></i> إرجاع للطلبات
+            </button>
+        `}
+        ${!isRejected ? `
+            <button type="button" class="emp-menu-item" style="color:#ea580c;" onclick="closeEmployeeActionMenu(); updateEmpStatus('${emp.id}', 'rejected')">
+                <i class="fa-solid fa-ban"></i> رفض
+            </button>
+        ` : `
+            <button type="button" class="emp-menu-item" style="color:#475569;" onclick="closeEmployeeActionMenu(); updateEmpStatus('${emp.id}', 'pending')">
+                <i class="fa-solid fa-rotate-left"></i> إعادة للمراجعة
+            </button>
+        `}
+        <div class="emp-menu-divider"></div>
+        <button type="button" class="emp-menu-item danger" onclick="closeEmployeeActionMenu(); deleteEmployee('${emp.id}', '${safeName}')">
+            <i class="fa-solid fa-trash"></i> حذف الطلب
+        </button>
+    `;
+
+    backdrop.classList.add('open');
+    sheet.classList.add('open');
+}
+
+function closeEmployeeActionMenu() {
+    const backdrop = document.getElementById('empMenuBackdrop');
+    const sheet = document.getElementById('empActionSheet');
+    if (backdrop) backdrop.classList.remove('open');
+    if (sheet) sheet.classList.remove('open');
 }
 
 function escapeJsString(str) {
@@ -1884,6 +1944,7 @@ function escapeJsString(str) {
 
 function selectFounderTab(tabKey, btnEl = null) {
     activeFounderTab = tabKey;
+    closeEmployeeActionMenu();
     document.querySelectorAll('.founder-tab-btn').forEach(btn => btn.classList.remove('active'));
     const activeBtn = btnEl || document.getElementById(`ftab-${tabKey}`);
     if (activeBtn) {
@@ -1996,17 +2057,14 @@ function renderFounderEmployeesByActiveTab() {
     }
 
     container.innerHTML = '';
-    filteredUsers.forEach((u, idx) => {
+    filteredUsers.forEach((u) => {
         const isPending = u.status === 'pending';
         const isApproved = u.status === 'approved';
-        const isRejected = u.status === 'rejected';
         const isGov = isGovernorateStaff(u);
 
         const statusColor = isApproved ? '#15803d' : (isPending ? '#d97706' : '#dc2626');
         const statusLabel = isApproved ? 'مقبول ومفعل' : (isPending ? 'طلب جديد بانتظار القرار' : 'مرفوض');
         const borderColor = isGov ? '#7e22ce' : (isApproved ? '#22c55e' : (isPending ? '#f59e0b' : '#ef4444'));
-        const menuId = `emp-dots-menu-${activeFounderTab}-${idx}`;
-        const safeName = escapeJsString(u.name);
         const shiftNum = Number(u.shiftGroup || 1);
 
         container.innerHTML += `
@@ -2023,52 +2081,9 @@ function renderFounderEmployeesByActiveTab() {
                         </div>
                     </div>
                     <div class="emp-dots-wrapper">
-                        <button type="button" class="emp-dots-btn" title="خيارات الموظف" onclick="toggleEmpDotsMenu(event, '${menuId}')">
+                        <button type="button" class="emp-dots-btn" title="خيارات الموظف" onclick="openEmployeeActionMenu(event, '${u.id}')">
                             <i class="fa-solid fa-ellipsis-vertical"></i>
                         </button>
-                        <div class="emp-menu-list" id="${menuId}">
-                            ${isApproved ? `
-                                <button type="button" class="emp-menu-item" style="color:#0284c7;" onclick="openShiftGroupModal('${u.id}')">
-                                    <i class="fa-solid fa-right-left"></i> نقل / تحديد الوجبة
-                                </button>
-                                ${!isGov ? `
-                                    <button type="button" class="emp-menu-item" style="color:#7e22ce;" onclick="quickMoveToGovernorateStaff('${u.id}')">
-                                        <i class="fa-solid fa-map-location-dot"></i> نقل إلى كادر المحافظات
-                                    </button>
-                                ` : ''}
-                            ` : ''}
-                            <button type="button" class="emp-menu-item" style="color:#0d9488;" onclick="openResponsibilityModal('${u.id}')">
-                                <i class="fa-solid fa-user-shield"></i> إضافة مسؤولية
-                            </button>
-                            ${u.idImage ? `
-                                <button type="button" class="emp-menu-item" style="color:#0284c7;" onclick="viewIdImage('${u.idImage}')">
-                                    <i class="fa-solid fa-id-card"></i> عرض الهوية
-                                </button>
-                            ` : ''}
-                            <div class="emp-menu-divider"></div>
-                            ${!isApproved ? `
-                                <button type="button" class="emp-menu-item" style="color:#16a34a;" onclick="updateEmpStatus('${u.id}', 'approved')">
-                                    <i class="fa-solid fa-check"></i> موافق (نقل للموظفين)
-                                </button>
-                            ` : `
-                                <button type="button" class="emp-menu-item" style="color:#475569;" onclick="updateEmpStatus('${u.id}', 'pending')">
-                                    <i class="fa-solid fa-rotate-left"></i> إرجاع للطلبات
-                                </button>
-                            `}
-                            ${!isRejected ? `
-                                <button type="button" class="emp-menu-item" style="color:#ea580c;" onclick="updateEmpStatus('${u.id}', 'rejected')">
-                                    <i class="fa-solid fa-ban"></i> رفض
-                                </button>
-                            ` : `
-                                <button type="button" class="emp-menu-item" style="color:#475569;" onclick="updateEmpStatus('${u.id}', 'pending')">
-                                    <i class="fa-solid fa-rotate-left"></i> إعادة للمراجعة
-                                </button>
-                            `}
-                            <div class="emp-menu-divider"></div>
-                            <button type="button" class="emp-menu-item danger" onclick="deleteEmployee('${u.id}', '${safeName}')">
-                                <i class="fa-solid fa-trash"></i> حذف الطلب
-                            </button>
-                        </div>
                     </div>
                 </div>
                 <p style="margin-top:6px;"><strong>العنوان الوظيفي:</strong> ${u.title || '-'}</p>
@@ -2115,7 +2130,7 @@ async function openFounderPanel() {
 }
 
 function openShiftGroupModal(empId) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
 
@@ -2181,7 +2196,7 @@ async function assignEmployeeToGovernorateStaff() {
 }
 
 async function quickMoveToGovernorateStaff(empId) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
 
@@ -2199,7 +2214,7 @@ async function quickMoveToGovernorateStaff(empId) {
 }
 
 function openResponsibilityModal(empId) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
 
@@ -2309,7 +2324,7 @@ async function assignEmployeeRole(newRole) {
 }
 
 async function updateEmpStatus(docId, newStatus) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     await ensureFirebaseSession();
     db.collection("employees_gas").doc(docId).update({ status: newStatus })
         .then(() => {
@@ -2321,7 +2336,7 @@ async function updateEmpStatus(docId, newStatus) {
 }
 
 async function deleteEmployee(docId, empName) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     if (!confirm(`هل أنت متأكد من حذف طلب/حساب (${empName}) نهائياً؟`)) return;
     await ensureFirebaseSession();
     db.collection("employees_gas").doc(docId).delete()
@@ -2333,7 +2348,7 @@ async function deleteEmployee(docId, empName) {
 }
 
 function viewIdImage(base64) {
-    document.querySelectorAll(".emp-menu-list.show").forEach(m => m.classList.remove("show"));
+    closeEmployeeActionMenu();
     document.getElementById('modal-id-img').src = base64;
     document.getElementById('idImageModal').style.display = 'flex';
 }
