@@ -402,18 +402,28 @@ function formatTotalWithUnit(val) {
 
 function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
-    const rawStr = String(num)
+    let rawStr = String(num)
         .replace(/mmscf\/day|m³\/day|m3\/day/gi, '')
-        .replace(/,/g, '')
         .trim();
     if (!rawStr || rawStr === '-') return '-';
 
-    const numericVal = parseFloat(rawStr);
+    if (/^\d+,\d+$/.test(rawStr)) {
+        rawStr = rawStr.replace(',', '.');
+    } else {
+        rawStr = rawStr.replace(/,/g, '');
+    }
+
+    let numericVal = parseFloat(rawStr);
     if (isNaN(numericVal)) return '-';
     if (numericVal === 0) return '0';
 
-    const normalizedVal = numericVal >= 1000000 ? numericVal / 1000000 : numericVal;
-    return Number(normalizedVal.toFixed(2)).toString();
+    if (numericVal >= 1000000) {
+        numericVal = numericVal / 1000000;
+    } else if (Number.isInteger(numericVal) && numericVal >= 1000 && numericVal < 100000) {
+        numericVal = numericVal / 100;
+    }
+
+    return Number(numericVal.toFixed(2)).toString();
 }
 
 function formatMmscfWithUnit(val) {
@@ -421,6 +431,34 @@ function formatMmscfWithUnit(val) {
     if (!clean || clean === '-') return '-';
     const formatted = formatMmscfFourDigits(clean);
     return formatted === '-' ? '-' : `${formatted} MMSCF/DAY`;
+}
+
+function resolveMmscfDisplayValue(recordData) {
+    if (!recordData) return '-';
+    const totalNum = parseNumericMetric(recordData.total);
+    if (totalNum !== null && totalNum > 0) {
+        const computed = (totalNum * 35.3147) / 1000000;
+        return formatMmscfWithUnit(computed);
+    }
+
+    if (Array.isArray(recordData.flows)) {
+        let sum = 0;
+        let filledCount = 0;
+        for (let i = 0; i < hours.length; i++) {
+            const raw = recordData.flows[i] !== undefined ? String(recordData.flows[i]).trim() : '';
+            if (raw !== '' && !isNaN(Number(raw))) {
+                sum += parseFloat(raw);
+                filledCount++;
+            }
+        }
+        if (filledCount === hours.length) {
+            const totalFromFlows = sum * 2;
+            const computed = (totalFromFlows * 35.3147) / 1000000;
+            return formatMmscfWithUnit(computed);
+        }
+    }
+
+    return formatMmscfWithUnit(recordData.m3day);
 }
 
 function buildFiveBoxesContent(recordData) {
@@ -481,7 +519,7 @@ function buildFiveBoxesContent(recordData) {
         results: `
             <div class="ltr-transparent-box" style="color:#15803d; font-weight:900;">
                 <div style="white-space:nowrap;">TOTAL: ${formatTotalWithUnit(d.total)}</div>
-                <div style="white-space:nowrap;">${formatMmscfWithUnit(d.m3day)}</div>
+                <div style="white-space:nowrap;">${resolveMmscfDisplayValue(d)}</div>
             </div>
         `,
         notes: `
@@ -884,7 +922,7 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#15803d';
         ctx.fillText(`TOTAL: ${formatTotalWithUnit(d.total)}`, x + pad, y + pad);
-        ctx.fillText(`${formatMmscfWithUnit(d.m3day)}`, x + pad, y + pad + lineH);
+        ctx.fillText(`${resolveMmscfDisplayValue(d)}`, x + pad, y + pad + lineH);
         ctx.restore();
     }
 
@@ -2632,7 +2670,7 @@ function computeMonthCumulativeStats(recordsList) {
 
     (recordsList || []).forEach(rec => {
         const tVal = parseNumericMetric(rec.total);
-        const mVal = parseNumericMetric(rec.m3day);
+        const mVal = parseNumericMetric(resolveMmscfDisplayValue(rec));
         if (tVal !== null) totalSum += tVal;
         if (mVal !== null) m3daySum += mVal;
         if (tVal !== null || mVal !== null) completedDaysCount++;
@@ -2818,7 +2856,7 @@ function buildArchiveDayCardElement(d) {
     card.innerHTML = `
         <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: <span dir="ltr" style="unicode-bidi:isolate;">${d.date}</span></h4>
         <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
-        <p><strong>MMSCF/DAY:</strong> ${formatMmscfWithUnit(d.m3day)}</p>
+        <p><strong>MMSCF/DAY:</strong> ${resolveMmscfDisplayValue(d)}</p>
     `;
     card.onclick = () => showArchiveDetailModal(d);
     return card;
@@ -3101,7 +3139,7 @@ function renderArchiveReadOnlyView(d) {
     html += `
         <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:right;">
             <p style="color:#15803d; font-weight:900;">TOTAL: ${formatTotalWithUnit(d.total)}</p>
-            <p style="color:#15803d; font-weight:900;">MMSCF/DAY: ${formatMmscfWithUnit(d.m3day)}</p>
+            <p style="color:#15803d; font-weight:900;">MMSCF/DAY: ${resolveMmscfDisplayValue(d)}</p>
         </div>
     `;
 
@@ -3204,7 +3242,7 @@ function enterArchiveEditMode() {
 
             <div style="background:#f0fdf4; border:1px solid #22c55e; border-radius:10px; padding:10px; font-size:12.5px; font-weight:900; color:#15803d;">
                 <div>TOTAL: <span id="edit-arch-total-preview">${formatTotalWithUnit(d.total)}</span></div>
-                <div>MMSCF/DAY: <span id="edit-arch-m3day-preview">${formatMmscfWithUnit(d.m3day)}</span></div>
+                <div>MMSCF/DAY: <span id="edit-arch-m3day-preview">${resolveMmscfDisplayValue(d)}</span></div>
             </div>
 
             <div style="display:flex; gap:8px; margin-top:4px;">
