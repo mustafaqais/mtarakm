@@ -2,586 +2,1403 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
-    <title>استمارة قراءات غاز الرميلة الشمالية</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>شعبة كبس غاز الرميلة الشمالية</title>
 
-    <!-- إعدادات PWA والأيقونات -->
-    <meta name="theme-color" content="#0f172a">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="NR.GTU">
-    <link rel="manifest" href="/mtarakm/manifest.json">
-    <link rel="icon" type="image/png" sizes="192x192" href="/mtarakm/icon-192.png">
-    <link rel="apple-touch-icon" href="/mtarakm/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-gradient: linear-gradient(135deg, #eef2f7 0%, #dbe4ee 100%);
+            --card-bg: #ffffff;
+            --surface-soft: #f8fafc;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --primary: #0f766e;
+            --primary-dark: #115e59;
+            --accent: #0284c7;
+            --border: #e2e8f0;
+            --danger: #dc2626;
+            --success: #16a34a;
+            --warning: #d97706;
+            --shadow: 0 18px 40px -15px rgba(15, 23, 42, 0.16);
+        }
 
-    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+        body.dark-mode {
+            --bg-gradient: linear-gradient(135deg, #0b1120 0%, #111827 100%);
+            --card-bg: #1e293b;
+            --surface-soft: #0f172a;
+            --text-main: #f1f5f9;
+            --text-muted: #94a3b8;
+            --border: #334155;
+            --shadow: 0 18px 40px -15px rgba(0, 0, 0, 0.55);
+        }
 
-    <link rel="stylesheet" href="style.css">
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 18px 12px 40px;
+        }
+
+        .app-shell {
+            width: 100%;
+            max-width: 560px;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 22px;
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .top-bar {
+            background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+            color: #ffffff;
+            padding: 14px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .top-bar-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .top-bar-badge {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.14);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+            flex-shrink: 0;
+        }
+
+        .top-bar-titles h1 {
+            font-size: 14px;
+            font-weight: 900;
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .top-bar-titles p {
+            font-size: 11px;
+            color: #99f6e4;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .menu-dropdown-container {
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .menu-btn {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 11px;
+            width: 38px;
+            height: 38px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+        }
+
+        .dropdown-menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            top: 46px;
+            width: 215px;
+            background: var(--card-bg);
+            color: var(--text-main);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+            z-index: 2500;
+            overflow: hidden;
+            text-align: right;
+        }
+
+        .dropdown-menu.show {
+            display: block;
+        }
+
+        .dropdown-item {
+            width: 100%;
+            background: none;
+            border: none;
+            color: var(--text-main);
+            padding: 12px 14px;
+            font-size: 13px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            cursor: pointer;
+            text-align: right;
+        }
+
+        .dropdown-item:hover {
+            background: var(--surface-soft);
+        }
+
+        .dropdown-item.danger {
+            color: var(--danger);
+            border-top: 1px solid var(--border);
+        }
+
+        .content {
+            display: none;
+            padding: 18px 16px 24px;
+        }
+
+        .content.active {
+            display: block;
+        }
+
+        .auth-hero {
+            text-align: center;
+            padding: 12px 6px 18px;
+        }
+
+        .auth-icon-box {
+            width: 68px;
+            height: 68px;
+            margin: 0 auto 12px;
+            border-radius: 20px;
+            background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            box-shadow: 0 10px 24px rgba(13, 148, 136, 0.28);
+        }
+
+        .auth-hero h2 {
+            font-size: 19px;
+            font-weight: 900;
+            margin-bottom: 4px;
+        }
+
+        .auth-hero p {
+            font-size: 12.5px;
+            color: var(--text-muted);
+            font-weight: 700;
+        }
+
+        .form-box, #register-form-box {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        label {
+            font-size: 12.5px;
+            font-weight: 800;
+            color: var(--text-main);
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        input[type="text"],
+        input[type="password"],
+        input[type="number"],
+        input[type="tel"],
+        select,
+        textarea {
+            width: 100%;
+            padding: 11px 13px;
+            border: 1.5px solid var(--border);
+            border-radius: 12px;
+            background: var(--surface-soft);
+            color: var(--text-main);
+            font-size: 13.5px;
+            font-weight: 700;
+            font-family: 'Cairo', sans-serif;
+            outline: none;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            border-color: var(--primary);
+        }
+
+        .pass-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .pass-toggle {
+            position: absolute;
+            left: 12px;
+            font-size: 12px;
+            font-weight: 800;
+            color: var(--primary);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .btn-primary {
+            width: 100%;
+            padding: 12px 16px;
+            border: none;
+            border-radius: 13px;
+            background: linear-gradient(135deg, #0f766e 0%, #16a34a 100%);
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 900;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-secondary {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1.5px solid var(--border);
+            border-radius: 12px;
+            background: var(--surface-soft);
+            color: var(--text-main);
+            font-size: 13px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .auth-switch-link {
+            text-align: center;
+            margin-top: 14px;
+            font-size: 13px;
+            font-weight: 800;
+            color: var(--primary);
+            cursor: pointer;
+        }
+
+        #register-success-box {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 12px;
+            padding: 24px 12px;
+            background: #f0fdf4;
+            border: 1.5px solid #22c55e;
+            border-radius: 16px;
+            color: #14532d;
+        }
+
+        .dashboard-header-card {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            border-radius: 18px;
+            padding: 16px;
+            text-align: center;
+            margin-bottom: 14px;
+        }
+
+        .dashboard-media-slot {
+            width: 84px;
+            height: 84px;
+            margin: 0 auto 10px;
+            border-radius: 22px;
+            background: linear-gradient(135deg, #0f766e 0%, #0284c7 100%);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            font-size: 36px;
+        }
+
+        .dashboard-media-slot img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        #dashboard-image-admin-controls {
+            display: none;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+
+        .mini-admin-btn {
+            border: 1px solid var(--border);
+            background: var(--card-bg);
+            color: var(--text-main);
+            border-radius: 10px;
+            padding: 6px 11px;
+            font-size: 11.5px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .mini-admin-btn.danger {
+            color: var(--danger);
+            border-color: #fecaca;
+            background: #fef2f2;
+        }
+
+        .menu-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+        }
+
+        .menu-tile {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            border-radius: 16px;
+            padding: 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            text-align: right;
+            width: 100%;
+            color: var(--text-main);
+            font-family: 'Cairo', sans-serif;
+        }
+
+        .menu-tile-icon {
+            width: 46px;
+            height: 46px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: #ffffff;
+            flex-shrink: 0;
+        }
+
+        .menu-tile-content h3 {
+            font-size: 14.5px;
+            font-weight: 900;
+        }
+
+        .menu-tile-content p {
+            font-size: 11.5px;
+            color: var(--text-muted);
+            font-weight: 700;
+            margin-top: 2px;
+        }
+
+        .section-top-nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+
+        .back-btn {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            color: var(--text-main);
+            border-radius: 11px;
+            padding: 8px 13px;
+            font-size: 12.5px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .shift-meta-card {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            border-radius: 14px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+
+        #rest-view-only-banner {
+            display: none;
+            background: #fef2f2;
+            border: 1.5px solid #ef4444;
+            color: #991b1b;
+            border-radius: 13px;
+            padding: 11px 12px;
+            font-size: 12px;
+            font-weight: 800;
+            margin-bottom: 12px;
+        }
+
+        #rest-view-only-banner.show {
+            display: block;
+        }
+
+        #today-app-body.readonly-mode .row-item,
+        #today-app-body.readonly-mode .equip-card {
+            opacity: 0.92;
+        }
+
+        .rows-container {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            margin-bottom: 14px;
+        }
+
+        .row-item {
+            display: grid;
+            grid-template-columns: 64px 1fr 1fr 1fr;
+            gap: 6px;
+            align-items: center;
+            direction: ltr;
+            background: var(--surface-soft);
+            border: 1px solid var(--border);
+            border-radius: 11px;
+            padding: 6px;
+        }
+
+        .row-item.high-value {
+            border-color: #0d9488;
+            background: #f0fdfa;
+        }
+
+        .time-label {
+            background: #0f172a;
+            color: #ffffff;
+            border-radius: 8px;
+            padding: 8px 4px;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 800;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .row-item input {
+            padding: 8px 6px;
+            font-size: 12.5px;
+            text-align: center;
+        }
+
+        .equip-card {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            border-radius: 14px;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+
+        .status-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 6px;
+        }
+
+        .status-btn {
+            padding: 9px;
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            background: var(--card-bg);
+            color: var(--text-main);
+            font-size: 12.5px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+        }
+
+        .status-btn.active-on {
+            background: #dcfce7;
+            border-color: #16a34a;
+            color: #15803d;
+        }
+
+        .status-btn.active-off {
+            background: #fee2e2;
+            border-color: #ef4444;
+            color: #b91c1c;
+        }
+
+        .lines-pressures,
+        .pressures-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .pressures-row {
+            display: none;
+            direction: ltr;
+        }
+
+        .pressures-row.show {
+            display: grid;
+        }
+
+        .results-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin: 12px 0;
+            direction: ltr;
+        }
+
+        .result-box {
+            background: var(--surface-soft);
+            border: 1.5px solid var(--border);
+            border-radius: 13px;
+            padding: 10px;
+            text-align: center;
+        }
+
+        .result-box.active-result {
+            background: #f0fdf4;
+            border-color: #22c55e;
+        }
+
+        .result-box input {
+            border: none;
+            background: transparent;
+            text-align: center;
+            font-weight: 900;
+            color: #15803d;
+            padding: 4px 0;
+        }
+
+        .founder-tabs-bar {
+            display: flex;
+            gap: 6px;
+            overflow-x: auto;
+            padding-bottom: 6px;
+            margin-bottom: 10px;
+        }
+
+        .founder-tab-btn {
+            border: 1.5px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text-main);
+            border-radius: 11px;
+            padding: 7px 11px;
+            font-size: 11.5px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            white-space: nowrap;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .founder-tab-btn.active {
+            background: #0f766e;
+            border-color: #0f766e;
+            color: #ffffff;
+        }
+
+        .tab-count-badge {
+            background: rgba(15, 23, 42, 0.12);
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 10.5px;
+        }
+
+        .archive-card {
+            background: var(--surface-soft);
+            border: 1px solid var(--border);
+            border-right: 4px solid #0d9488;
+            border-radius: 14px;
+            padding: 12px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            text-align: right;
+        }
+
+        .emp-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 8px;
+        }
+
+        .shift-tag, .gov-tag, .role-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 10.5px;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 999px;
+            margin-top: 5px;
+            margin-left: 4px;
+        }
+
+        .shift-tag { background: #e0f2fe; color: #0369a1; }
+        .gov-tag { background: #f3e8ff; color: #7e22ce; }
+        .role-badge { background: #ccfbf1; color: #0f766e; }
+
+        .emp-dots-wrapper { position: relative; }
+        .emp-dots-btn {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            border-radius: 9px;
+            width: 32px;
+            height: 32px;
+            cursor: pointer;
+        }
+
+        .emp-menu-list {
+            display: none;
+            position: absolute;
+            left: 0;
+            top: 38px;
+            width: 210px;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.18);
+            z-index: 1200;
+            overflow: hidden;
+        }
+
+        .emp-menu-list.show { display: block; }
+
+        .emp-menu-item {
+            width: 100%;
+            background: none;
+            border: none;
+            padding: 10px 12px;
+            font-size: 12px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            text-align: right;
+        }
+
+        .emp-menu-item:hover { background: var(--surface-soft); }
+        .emp-menu-item.danger { color: var(--danger); }
+        .emp-menu-divider { height: 1px; background: var(--border); }
+
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.68);
+            z-index: 3000;
+            justify-content: center;
+            align-items: center;
+            padding: 14px;
+            overflow-y: auto;
+        }
+
+        .modal-card {
+            width: 100%;
+            max-width: 540px;
+            max-height: 92vh;
+            overflow-y: auto;
+            background: var(--card-bg);
+            color: var(--text-main);
+            border-radius: 20px;
+            padding: 18px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+            position: relative;
+        }
+
+        .modal-close-btn {
+            background: var(--surface-soft);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            border-radius: 10px;
+            width: 34px;
+            height: 34px;
+            font-size: 15px;
+            font-weight: 900;
+            cursor: pointer;
+        }
+
+        .option-choice-btn {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1.5px solid var(--border);
+            border-radius: 11px;
+            background: var(--surface-soft);
+            color: var(--text-main);
+            font-size: 13px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 7px;
+            text-align: right;
+        }
+
+        .option-choice-btn.selected {
+            border-color: #0f766e;
+            background: #ccfbf1;
+            color: #0f766e;
+        }
+
+        .sheet-stage {
+            position: relative;
+            width: 100%;
+            border: 2px solid #0f172a;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #ffffff;
+        }
+
+        .sheet-stage img {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        .sheet-boxes-layer {
+            position: absolute;
+            inset: 0;
+        }
+
+        .sheet-data-box {
+            position: absolute;
+            z-index: 2;
+            color: #0f172a;
+            line-height: 1.25;
+        }
+
+        .sheet-data-box.ltr-box {
+            direction: ltr;
+            text-align: left;
+        }
+
+        .sheet-data-box.draggable-box {
+            cursor: grab;
+            border: 1.5px dashed #0284c7;
+            background: rgba(255, 255, 255, 0.72);
+            border-radius: 6px;
+            padding: 2px;
+        }
+
+        .sheet-data-box.selected-box {
+            border-color: #dc2626;
+            box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+        }
+
+        .sheet-box-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: #0f172a;
+            color: #ffffff;
+            font-size: 9.5px;
+            font-weight: 800;
+            padding: 1px 6px;
+            border-radius: 5px;
+            margin-bottom: 2px;
+        }
+
+        .vertical-readings-table {
+            display: flex;
+            flex-direction: column;
+            width: 245px;
+            max-width: 56vw;
+            direction: ltr;
+        }
+
+        .vertical-readings-row {
+            display: grid;
+            grid-template-columns: 0.9fr 1fr 1fr 1.15fr;
+            border: 0.5px solid #cbd5e1;
+            font-size: 0.82em;
+            font-weight: 800;
+        }
+
+        .vertical-readings-row.header-row {
+            background: #0f172a;
+            color: #ffffff;
+        }
+
+        .vertical-readings-cell {
+            padding: 2px 3px;
+            text-align: center;
+            border-right: 0.5px solid #cbd5e1;
+            white-space: nowrap;
+        }
+
+        .state-pill-on, .state-pill-off {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: 0.85em;
+            font-weight: 800;
+            border: 1px solid;
+            white-space: nowrap;
+        }
+
+        .editor-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+
+        .editor-pill-btn {
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text-main);
+            border-radius: 9px;
+            padding: 6px 9px;
+            font-size: 11px;
+            font-weight: 800;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+        }
+
+        .editor-pill-btn.active {
+            background: #0284c7;
+            color: #ffffff;
+            border-color: #0284c7;
+        }
+    </style>
 </head>
 <body>
-
-    <div class="mobile-container">
-
-        <!-- 1. شاشة تسجيل الدخول الموحدة -->
-        <div class="content active" id="login-section">
-            <div class="auth-screen">
-                <div class="activ-icon"><i class="fa-solid fa-gas-pump"></i></div>
-                <h2 class="activ-title">شعبة كبس غاز الرميلة الشمالية</h2>
-                <p class="activ-sub">تسجيل الدخول إلى النظام السحابي</p>
-                <form class="auth-form" onsubmit="handleLogin(event)">
-                    <div style="margin-bottom: 10px;">
-                        <label>البريد الإلكتروني (للمؤسس) أو رقم الهاتف (للموظفين)</label>
-                        <input type="text" id="login-identifier" placeholder="أدخل إيميلك أو رقم هاتفك" required style="text-align: left; direction: ltr;">
-                    </div>
-                    <div style="margin-bottom: 10px;">
-                        <label>كلمة المرور</label>
-                        <div class="password-wrapper">
-                            <input type="password" id="login-pass" placeholder="••••••••" required>
-                            <span class="toggle-password" onclick="togglePass('login-pass', this)">إظهار</span>
-                        </div>
-                    </div>
-                    <button type="submit" class="btn-main" style="margin-top: 5px;">تسجيل الدخول</button>
-                </form>
-                <div style="margin-top: 15px; font-size: 12px; color: #64748b;">
-                    للموظفين الجدد: <a onclick="switchTab('register-section')" style="color: #0d9488; font-weight: 700; cursor: pointer;">إنشاء حساب جديد</a>
-                </div>
+<div class="app-shell">
+    <header class="top-bar">
+        <div class="top-bar-brand">
+            <div class="top-bar-badge"><i class="fa-solid fa-fire-flame-curved"></i></div>
+            <div class="top-bar-titles">
+                <h1>شعبة كبس غاز الرميلة الشمالية</h1>
+                <p id="geo-status-header-label">النظام السحابي للقراءات</p>
             </div>
         </div>
 
-        <!-- 2. شاشة إنشاء حساب جديد للموظفين -->
-        <div class="content" id="register-section">
-            <div class="auth-screen" style="justify-content: flex-start; padding-top: 20px;">
-                <div class="activ-icon" style="font-size: 38px; margin-bottom: 6px;"><i class="fa-solid fa-user-plus"></i></div>
-                <h2 class="activ-title" style="font-size: 1.3rem;">طلب إنشاء حساب موظف</h2>
-                <p class="activ-sub" style="margin-bottom: 15px;">أدخل معلوماتك وهويتك وسيصل طلبك مباشرة إلى لوحة الإدارة للمراجعة</p>
+        <div class="menu-dropdown-container">
+            <button type="button" class="menu-btn" onclick="toggleDropdown()" title="القائمة">
+                <i class="fa-solid fa-bars"></i>
+            </button>
+            <div class="dropdown-menu" id="dropdownMenu">
+                <button type="button" class="dropdown-item" onclick="switchTab('dashboard-section'); toggleDropdown();">
+                    <i class="fa-solid fa-house"></i> الرئيسية
+                </button>
+                <button type="button" class="dropdown-item" onclick="openTodayForm(); toggleDropdown();">
+                    <i class="fa-solid fa-pen-to-square"></i> قراءات اليوم
+                </button>
+                <button type="button" class="dropdown-item" onclick="openArchiveSection(); toggleDropdown();">
+                    <i class="fa-solid fa-box-archive"></i> الأرشيف والأشهر
+                </button>
+                <button type="button" class="dropdown-item" onclick="toggleDarkMode()">
+                    <i class="fa-solid fa-circle-half-stroke"></i> الوضع الليلي / النهاري
+                </button>
+                <button type="button" class="dropdown-item danger" onclick="logout()">
+                    <i class="fa-solid fa-right-from-bracket"></i> تسجيل الخروج
+                </button>
+            </div>
+        </div>
+    </header>
 
-                <form class="auth-form" id="register-form-box" onsubmit="handleRegister(event)">
-                    <div>
-                        <label>الاسم الرباعي واللقب</label>
-                        <input type="text" id="reg-name" placeholder="الاسم الرباعي الصريح" required>
-                    </div>
-                    <div>
-                        <label>العنوان الوظيفي</label>
-                        <input type="text" id="reg-title" placeholder="مثال: مشغل غاز / مهندس مناوب" required>
-                    </div>
-                    <div>
-                        <label>الوجبة (1 يوم دوام / 3 أيام استراحة)</label>
-                        <select id="reg-shift" required>
-                            <option value="1">الوجبة الأولى (وجبة 1)</option>
-                            <option value="2">الوجبة الثانية (وجبة 2)</option>
-                            <option value="3">الوجبة الثالثة (وجبة 3)</option>
-                            <option value="4">الوجبة الرابعة (وجبة 4)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label><i class="fa-solid fa-phone" style="color:#0d9488; margin-left:4px;"></i> رقم الهاتف</label>
-                        <input type="text" id="reg-phone" placeholder="07xxxxxxxxx" required style="text-align: left; direction: ltr;">
-                    </div>
-                    <div>
-                        <label>كلمة المرور</label>
-                        <div class="password-wrapper">
-                            <input type="password" id="reg-pass" placeholder="كلمة المرور" required>
-                            <span class="toggle-password" onclick="togglePass('reg-pass', this)">إظهار</span>
-                        </div>
-                    </div>
-                    <div>
-                        <label>رفع صورة الهوية الرسمية</label>
-                        <input type="file" id="reg-id-image" accept="image/*" required style="padding: 7px; background: #fff;">
-                    </div>
-                    <button type="submit" id="reg-submit-btn" class="btn-main" style="margin-top: 5px;">إرسال طلب الانضمام</button>
-                </form>
+    <!-- تسجيل الدخول -->
+    <section id="login-section" class="content active">
+        <div class="auth-hero">
+            <div class="auth-icon-box"><i class="fa-solid fa-gas-pump"></i></div>
+            <h2>شعبة كبس غاز الرميلة الشمالية</h2>
+            <p>تسجيل الدخول إلى النظام السحابي</p>
+        </div>
 
-                <div class="submitted-box" id="register-success-box">
-                    <div style="font-size: 38px; color: #16a34a;"><i class="fa-solid fa-circle-check"></i></div>
-                    <h3 style="font-family: 'Cairo', sans-serif; color: #15803d; font-size: 1.15rem;">تم إرسال طلبك بنجاح!</h3>
-                    <p style="font-size: 12.5px; color: #334155; line-height: 1.6;">
-                        وصل طلبك مرفقاً بمعلوماتك وصورة الهوية. بعد الموافقة وتفعيل حسابك، يمكنك تسجيل الدخول برقم هاتفك وكلمة المرور.
-                    </p>
-                    <button type="button" class="btn-main" onclick="resetRegisterForm(); switchTab('login-section');">العودة إلى تسجيل الدخول</button>
+        <form id="login-form" class="form-box" onsubmit="handleLogin(event)">
+            <div>
+                <label for="login-identifier">رقم الهاتف</label>
+                <input
+                    type="text"
+                    id="login-identifier"
+                    inputmode="text"
+                    autocomplete="username"
+                    placeholder="أدخل رقم الهاتف"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="login-pass">كلمة المرور</label>
+                <div class="pass-wrapper">
+                    <input type="password" id="login-pass" autocomplete="current-password" placeholder="أدخل كلمة المرور" required>
+                    <span class="pass-toggle" onclick="togglePass('login-pass', this)">إظهار</span>
                 </div>
+            </div>
 
-                <div style="margin-top: 15px; font-size: 12px; color: #64748b; padding-bottom: 20px;">
-                    لديك حساب بالفعل؟ <a onclick="resetRegisterForm(); switchTab('login-section');" style="color: #0d9488; font-weight: 700; cursor: pointer;">تسجيل الدخول</a>
-                </div>
+            <button type="submit" class="btn-primary">
+                <i class="fa-solid fa-right-to-bracket"></i> تسجيل الدخول
+            </button>
+        </form>
+
+        <div class="auth-switch-link" onclick="switchTab('register-section')">
+            للموظفين الجدد: إنشاء حساب جديد
+        </div>
+    </section>
+
+    <!-- إنشاء حساب جديد -->
+    <section id="register-section" class="content">
+        <div class="auth-hero">
+            <div class="auth-icon-box"><i class="fa-solid fa-user-plus"></i></div>
+            <h2>طلب انضمام موظف جديد</h2>
+            <p>سيتم إرسال الطلب للمراجعة والاعتماد</p>
+        </div>
+
+        <form id="register-form-box" onsubmit="handleRegister(event)">
+            <div>
+                <label for="reg-name">الاسم الثلاثي / الكامل</label>
+                <input type="text" id="reg-name" placeholder="مثال: أحمد علي حسين" required>
+            </div>
+            <div>
+                <label for="reg-title">العنوان الوظيفي</label>
+                <input type="text" id="reg-title" placeholder="مثال: مهندس تشغيل" required>
+            </div>
+            <div>
+                <label for="reg-shift">الوجبة</label>
+                <select id="reg-shift">
+                    <option value="1">وجبة 1</option>
+                    <option value="2">وجبة 2</option>
+                    <option value="3">وجبة 3</option>
+                    <option value="4">وجبة 4</option>
+                </select>
+            </div>
+            <div>
+                <label for="reg-phone">رقم الهاتف</label>
+                <input type="tel" id="reg-phone" dir="ltr" placeholder="07XXXXXXXXX" required>
+            </div>
+            <div>
+                <label for="reg-pass">كلمة المرور</label>
+                <input type="password" id="reg-pass" placeholder="اختر كلمة مرور" required>
+            </div>
+            <div>
+                <label for="reg-id-image">صورة الهوية</label>
+                <input type="file" id="reg-id-image" accept="image/*" required>
+            </div>
+            <button type="submit" id="reg-submit-btn" class="btn-primary">إرسال طلب الانضمام</button>
+        </form>
+
+        <div id="register-success-box">
+            <i class="fa-solid fa-circle-check" style="font-size:38px; color:#16a34a;"></i>
+            <h3>تم إرسال طلبك بنجاح</h3>
+            <p>يرجى انتظار موافقة الإدارة لتفعيل الحساب.</p>
+            <button type="button" class="btn-secondary" onclick="resetRegisterForm(); switchTab('login-section');">
+                العودة لتسجيل الدخول
+            </button>
+        </div>
+
+        <div class="auth-switch-link" onclick="switchTab('login-section')">
+            العودة إلى تسجيل الدخول
+        </div>
+    </section>
+
+    <!-- لوحة التحكم الرئيسية -->
+    <section id="dashboard-section" class="content">
+        <div class="dashboard-header-card">
+            <div class="dashboard-media-slot">
+                <i id="dashboard-default-icon" class="fa-solid fa-industry"></i>
+                <img id="dashboard-custom-image" alt="صورة مثبتة" style="display:none;">
+            </div>
+            <h2 style="font-size:17px; font-weight:900;">لوحة التحكم الرئيسية</h2>
+            <p id="pending-badge-text" style="font-size:12px; color:var(--text-muted); font-weight:700; margin-top:4px;"></p>
+
+            <input type="file" id="dashboard-image-file-input" accept="image/*" style="display:none;" onchange="handleDashboardImageUpload(event)">
+            <div id="dashboard-image-admin-controls">
+                <button type="button" id="dashboard-upload-btn" class="mini-admin-btn" onclick="triggerDashboardImagePicker()">
+                    <i class="fa-solid fa-image"></i> <span id="dashboard-upload-btn-label">إضافة صورة</span>
+                </button>
+                <button type="button" id="dashboard-remove-btn" class="mini-admin-btn danger" style="display:none;" onclick="removeDashboardPinnedImage()">
+                    <i class="fa-solid fa-trash"></i> إزالة الصورة
+                </button>
             </div>
         </div>
 
-        <!-- 3. الواجهة الرئيسية -->
-        <div class="content" id="dashboard-section" style="padding: 0;">
-            <div class="header">
-                <div class="menu-dropdown-container">
-                    <button type="button" class="hamburger-btn" onclick="toggleDropdown()"><i class="fa-solid fa-bars"></i></button>
-                    <div class="dropdown-menu" id="dropdownMenu">
-                        <div class="dropdown-item" onclick="toggleDarkMode()"><i class="fa-solid fa-moon" style="color:#6366f1;"></i> المظهر الداكن</div>
-                        <div class="dropdown-item danger" onclick="logout()"><i class="fa-solid fa-power-off"></i> تسجيل الخروج</div>
-                    </div>
+        <div class="menu-grid">
+            <button type="button" class="menu-tile" onclick="openTodayForm()">
+                <div class="menu-tile-icon" style="background:#0f766e;"><i class="fa-solid fa-gauge-high"></i></div>
+                <div class="menu-tile-content">
+                    <h3>قراءات الوردية الحالية</h3>
+                    <p>إدخال ومزامنة قراءات الساعات، الخطوط، السولارات، والملاحظات</p>
                 </div>
-                <div class="header-hero-slot" id="dashboard-hero-slot">
-                    <div class="header-icon" id="dashboard-default-icon" style="margin-bottom:0;"><i class="fa-solid fa-industry"></i></div>
-                    <img id="dashboard-custom-image" class="header-custom-img" src="" alt="صورة الشعبة المثبتة" style="display:none;">
-                    <input type="file" id="dashboard-image-file-input" accept="image/*" style="display:none;" onchange="handleDashboardImageUpload(event)">
-                    <div class="header-admin-controls" id="dashboard-image-admin-controls">
-                        <button type="button" class="header-admin-btn" id="dashboard-upload-btn" onclick="triggerDashboardImagePicker()">
-                            <i class="fa-solid fa-image"></i>
-                            <span id="dashboard-upload-btn-label">إضافة صورة</span>
-                        </button>
-                        <button type="button" class="header-admin-btn remove-btn" id="dashboard-remove-btn" style="display:none;" onclick="removeDashboardPinnedImage()">
-                            <i class="fa-solid fa-trash"></i>
-                            <span>إزالة الصورة</span>
-                        </button>
-                    </div>
-                </div>
-                <h3>Republic of Iraq / Ministry of Oil - South Gas Company</h3>
-                <h1 style="margin-top: 4px;">شعبة كبس غاز الرميلة الشمالية</h1>
-            </div>
+            </button>
 
-            <div style="padding: 24px 18px;">
-                <div class="section-group">
-                    <div class="section-title"><i class="fa-solid fa-bars-progress"></i> لوحة التحكم والعمليات</div>
-                    <div class="menu-grid">
-                        <div class="menu-card" onclick="openTodayForm()">
-                            <div class="menu-icon today"><i class="fa-solid fa-calendar-day"></i></div>
-                            <div class="menu-info">
-                                <h3>قراءات اليوم الحالي</h3>
-                                <p>إدخال ومتابعة وردية اليوم (7:00 ص - 5:00 ف)</p>
-                            </div>
-                        </div>
-                        <div class="menu-card" onclick="openArchiveSection()">
-                            <div class="menu-icon archive"><i class="fa-solid fa-box-archive"></i></div>
-                            <div class="menu-info">
-                                <h3>سجل القراءات</h3>
-                                <p>أرشيف السجلات والأيام السابقة</p>
-                            </div>
-                        </div>
-                        <div class="menu-card founder-card" id="founder-menu-tile" style="display: none;" onclick="openFounderPanel()">
-                            <div class="menu-icon founder-icon"><i class="fa-solid fa-crown"></i></div>
-                            <div class="menu-info">
-                                <h3 id="admin-card-title">إدارة حسابات الموظفين والموافقات</h3>
-                                <p id="pending-badge-text">طلبات الموظفين، جميع الموظفين، الوجبات، وكادر المحافظات</p>
-                            </div>
-                        </div>
-                        <div class="menu-card sheet-card" id="reading-sheet-menu-tile" style="display: none;" onclick="openReadingSheetModal()">
-                            <div class="menu-icon sheet-icon"><i class="fa-solid fa-file-lines"></i></div>
-                            <div class="menu-info">
-                                <h3>صورة ورقة القرائات</h3>
-                                <p id="reading-sheet-card-sub">بنفس قياس الصورة المختارة وسحب البوكسات وتعديل الخط</p>
-                            </div>
-                        </div>
-                    </div>
+            <button type="button" class="menu-tile" onclick="openArchiveSection()">
+                <div class="menu-tile-icon" style="background:#0284c7;"><i class="fa-solid fa-folder-tree"></i></div>
+                <div class="menu-tile-content">
+                    <h3>الأرشيف وملفات الأشهر</h3>
+                    <p>استعراض الأيام المؤرشفة، المتراكم الشهري، وحاسبة الفترات</p>
                 </div>
-            </div>
-            <div class="footer">تم التصميم بواسطة مصطفى قيس قاسم © 2026</div>
+            </button>
+
+            <button type="button" class="menu-tile" onclick="openPrintableSheetForData()">
+                <div class="menu-tile-icon" style="background:#16a34a;"><i class="fa-brands fa-whatsapp"></i></div>
+                <div class="menu-tile-content">
+                    <h3>معاينة ومشاركة ورقة القرائات</h3>
+                    <p>عرض الورقة المعتمدة ومشاركتها كصورة عبر واتساب</p>
+                </div>
+            </button>
+
+            <button type="button" id="reading-sheet-menu-tile" class="menu-tile" style="display:none;" onclick="openReadingSheetModal()">
+                <div class="menu-tile-icon" style="background:#7e22ce;"><i class="fa-solid fa-file-pen"></i></div>
+                <div class="menu-tile-content">
+                    <h3 id="reading-sheet-card-title">صورة ورقة القرائات والبوكسات</h3>
+                    <p id="reading-sheet-card-sub">بنفس قياس الصورة المختارة وسحب البوكسات وتعديل الخط</p>
+                </div>
+            </button>
+
+            <button type="button" id="founder-menu-tile" class="menu-tile" style="display:none;" onclick="openFounderPanel()">
+                <div class="menu-tile-icon" style="background:#d97706;"><i class="fa-solid fa-users-gear"></i></div>
+                <div class="menu-tile-content">
+                    <h3 id="admin-card-title">إدارة حسابات الموظفين والموافقات</h3>
+                    <p>الطلبات، الوجبات الأربع، كادر المحافظات، والمسؤوليات</p>
+                </div>
+            </button>
+        </div>
+    </section>
+
+    <!-- قراءات اليوم -->
+    <section id="today-form-section" class="content">
+        <div class="section-top-nav">
+            <button type="button" class="back-btn" onclick="switchTab('dashboard-section')">
+                <i class="fa-solid fa-arrow-right"></i> الرئيسية
+            </button>
+            <button type="button" id="refresh-today-btn" class="back-btn" onclick="refreshTodayReadings()">
+                <i id="refresh-today-icon" class="fa-solid fa-rotate"></i> تحديث القراءات
+            </button>
         </div>
 
-        <!-- 4. شاشة قراءات اليوم الحالي -->
-        <div class="content" id="today-form-section" style="padding: 0;">
-            <div class="header" style="padding: 25px 20px;">
-                <button type="button" class="back-btn" onclick="switchTab('dashboard-section')"><i class="fa-solid fa-arrow-right"></i> الرئيسية</button>
-                <button type="button" class="refresh-top-btn" id="refresh-today-btn" onclick="refreshTodayReadings()"><i class="fa-solid fa-rotate" id="refresh-today-icon"></i> تحديث</button>
-                <div class="header-icon" style="font-size: 32px;"><i class="fa-solid fa-calendar-day"></i></div>
-                <h1>قراءات اليوم الحالي</h1>
-                <p id="current-shift-date-label" style="font-size: 12px; color: #94a3b8; margin-top: 3px;"></p>
-                <p id="geo-status-header-label" style="font-size: 11.5px; color: #5eead4; margin-top: 4px; font-weight: 700;"></p>
-            </div>
-
-            <div class="app-body" id="today-app-body" style="padding: 20px 18px; display: flex; flex-direction: column; gap: 14px;">
-                <div class="view-only-banner" id="rest-view-only-banner">
-                    <div style="display:flex; align-items:center; gap:8px; flex:1;">
-                        <i class="fa-solid fa-eye"></i>
-                        <span id="rest-view-only-text">وضع المشاهدة فقط متاح حالياً.</span>
-                    </div>
-                    <button type="button" class="geo-retry-btn" id="geo-retry-btn" onclick="requestUserGeolocation(true)">
-                        <i class="fa-solid fa-location-crosshairs"></i> تحديث الموقع
-                    </button>
-                </div>
-
-                <div class="table-header">
-                    <span>TIME</span>
-                    <span>GRID PRESSURE</span>
-                    <span>STRATJEC PRESSURE</span>
-                    <span>FLOW M³/HR</span>
-                </div>
-
-                <div id="rowsContainer"></div>
-
-                <div class="operations-section">
-                    <h4>حالة المعدات والخطوط (Operations Status)</h4>
-
-                    <div class="op-group">
-                        <label>كابسة القطري (Qutry Compressor):</label>
-                        <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="qutry_off" onclick="setQutryStatus('off')">متوقفة</button>
-                            <button type="button" class="status-btn" id="qutry_on" onclick="setQutryStatus('on')">بالعمل</button>
-                        </div>
-                    </div>
-
-                    <div class="lines-pressures">
-                        <div class="line-box">
-                            <label>الخط الوطني (National Line)</label>
-                            <input type="number" id="nationalLine" placeholder="Pressure" oninput="autoSaveToday()">
-                        </div>
-                        <div class="line-box">
-                            <label>الخط الإيراني (Iranian Line)</label>
-                            <input type="number" id="iranianLine" placeholder="Pressure" oninput="autoSaveToday()">
-                        </div>
-                    </div>
-
-                    <div class="op-group">
-                        <label>سولر A (Solar A):</label>
-                        <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="solarA_off" onclick="setSolarStatus('A', 'off')">متوقفة</button>
-                            <button type="button" class="status-btn" id="solarA_on" onclick="setSolarStatus('A', 'on')">بالعمل</button>
-                        </div>
-                        <div class="pressures-row" id="solarA_pressures">
-                            <input type="number" id="solarA_suc" placeholder="Suction" oninput="autoSaveToday()">
-                            <input type="number" id="solarA_dis" placeholder="Discharge" oninput="autoSaveToday()">
-                        </div>
-                    </div>
-
-                    <div class="op-group">
-                        <label>سولر B (Solar B):</label>
-                        <div class="status-buttons">
-                            <button type="button" class="status-btn active-off" id="solarB_off" onclick="setSolarStatus('B', 'off')">متوقفة</button>
-                            <button type="button" class="status-btn" id="solarB_on" onclick="setSolarStatus('B', 'on')">بالعمل</button>
-                        </div>
-                        <div class="pressures-row" id="solarB_pressures">
-                            <input type="number" id="solarB_suc" placeholder="Suction" oninput="autoSaveToday()">
-                            <input type="number" id="solarB_dis" placeholder="Discharge" oninput="autoSaveToday()">
-                        </div>
-                    </div>
-
-                    <div class="op-group">
-                        <label><i class="fa-solid fa-note-sticky" style="color:#0284c7; margin-left:4px;"></i> ملاحظات الوردية (تُطبع في بوكس الملاحظات الخامس):</label>
-                        <textarea id="shiftNotes" rows="2" placeholder="اكتب أي ملاحظات تشغيلية أو فنية هنا..." oninput="autoSaveToday()"></textarea>
-                    </div>
-                </div>
-
-                <div class="results-wrapper">
-                    <div class="result-box" id="box1">
-                        <label>TOTAL (m³/day)</label>
-                        <input type="text" id="finalResult1" readonly value="-">
-                    </div>
-
-                    <div class="result-box primary-result" id="box2">
-                        <label>mmscf/day</label>
-                        <input type="text" id="finalResult2" readonly value="-">
-                    </div>
-                </div>
-
-                <button type="button" class="print-sheet-btn" onclick="openPrintableSheetForData(collectCurrentFormData())">
-                    <i class="fa-solid fa-image"></i>
-                    <span>معاينة ومشاركة ورقة القراءات عبر واتساب</span>
-                </button>
-            </div>
-            <div class="footer">تم التصميم بواسطة مصطفى قيس قاسم © 2026</div>
+        <div class="shift-meta-card">
+            <div id="current-shift-date-label" style="font-size:13px; font-weight:900;"></div>
         </div>
 
-        <!-- 5. شاشة سجل القراءات (الأرشيف) -->
-        <div class="content" id="archive-section" style="padding: 0;">
-            <div class="header" style="padding: 25px 20px;">
-                <button type="button" class="back-btn" onclick="switchTab('dashboard-section')"><i class="fa-solid fa-arrow-right"></i> الرئيسية</button>
-                <div class="header-icon" style="font-size: 32px;"><i class="fa-solid fa-box-archive"></i></div>
-                <h1>سجل القراءات (الأرشيف)</h1>
-                <p>اضغط على أي يوم لعرض تفاصيل السجل الكاملة</p>
-            </div>
-            <div style="padding: 20px;" id="archive-records-container">
-                <p style="text-align: center; color: #64748b; font-size: 13px;">جاري جلب الأرشيف...</p>
-            </div>
-            <div class="footer">تم التصميم بواسطة مصطفى قيس قاسم © 2026</div>
+        <div id="rest-view-only-banner">
+            <span id="rest-view-only-text"></span>
+            <button type="button" id="geo-retry-btn" class="mini-admin-btn" style="margin-top:8px;" onclick="requestUserGeolocation(true)">
+                <i class="fa-solid fa-location-crosshairs"></i> إعادة التحقق من الموقع
+            </button>
         </div>
 
-        <!-- 6. لوحة الإدارة (صلاحيات المؤسس / صلاحيات مسؤول الشعبة) -->
-        <div class="content" id="founder-panel-section" style="padding: 0;">
-            <div class="header" style="padding: 25px 20px;">
-                <button type="button" class="back-btn" onclick="switchTab('dashboard-section')"><i class="fa-solid fa-arrow-right"></i> الرئيسية</button>
-                <div class="header-icon" style="font-size: 32px;"><i class="fa-solid fa-crown" style="color:#f59e0b;"></i></div>
-                <h1 id="admin-panel-header-title">لوحة تحكم المؤسس</h1>
-                <p id="admin-panel-header-sub">إدارة طلبات الانضمام، كافة الموظفين، الوجبات الأربع، وكادر المحافظات</p>
-            </div>
+        <div id="today-app-body">
+            <div id="rowsContainer" class="rows-container"></div>
 
-            <div class="founder-tabs-bar" id="founderTabsBar">
-                <button type="button" class="founder-tab-btn active" id="ftab-pending" onclick="selectFounderTab('pending', this)">
-                    <i class="fa-solid fa-inbox"></i>
-                    <span>طلبات الموظفين</span>
-                    <span class="founder-tab-count" id="count-pending">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-all" onclick="selectFounderTab('all', this)">
-                    <i class="fa-solid fa-users"></i>
-                    <span>جميع الموظفين</span>
-                    <span class="founder-tab-count" id="count-all">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-shift-1" onclick="selectFounderTab('shift-1', this)">
-                    <i class="fa-solid fa-1"></i>
-                    <span>وجبة 1</span>
-                    <span class="founder-tab-count" id="count-shift-1">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-shift-2" onclick="selectFounderTab('shift-2', this)">
-                    <i class="fa-solid fa-2"></i>
-                    <span>وجبة 2</span>
-                    <span class="founder-tab-count" id="count-shift-2">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-shift-3" onclick="selectFounderTab('shift-3', this)">
-                    <i class="fa-solid fa-3"></i>
-                    <span>وجبة 3</span>
-                    <span class="founder-tab-count" id="count-shift-3">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-shift-4" onclick="selectFounderTab('shift-4', this)">
-                    <i class="fa-solid fa-4"></i>
-                    <span>وجبة 4</span>
-                    <span class="founder-tab-count" id="count-shift-4">0</span>
-                </button>
-                <button type="button" class="founder-tab-btn" id="ftab-gov-staff" onclick="selectFounderTab('gov-staff', this)">
-                    <i class="fa-solid fa-map-location-dot"></i>
-                    <span>كادر المحافظات</span>
-                    <span class="founder-tab-count" id="count-gov-staff">0</span>
-                </button>
-            </div>
-
-            <div style="padding: 18px 20px;">
-                <div class="founder-section-header" id="founder-future-tools">
-                    <div>
-                        <strong id="founder-active-tab-title" style="font-size: 14px; color: #92400e; font-family: 'Cairo', sans-serif;">طلبات الموظفين الجديدة</strong>
-                        <p id="founder-active-tab-desc" style="font-size: 11.5px; color: #b45309; margin-top: 2px;">عند الموافقة ينتقل الموظف تلقائياً إلى جميع الموظفين ويفرغ الحقل من الطلب المقبول</p>
+            <div class="equip-card">
+                <label>كابسة القطري (Qutry Compressor):</label>
+                <div class="status-buttons">
+                    <button type="button" id="qutry_off" class="status-btn active-off" onclick="setQutryStatus('off')">متوقفة</button>
+                    <button type="button" id="qutry_on" class="status-btn" onclick="setQutryStatus('on')">بالعمل</button>
+                </div>
+                <div class="lines-pressures">
+                    <div class="line-box">
+                        <label for="nationalLine">National Line</label>
+                        <input type="number" id="nationalLine" placeholder="-" oninput="autoSaveToday()">
                     </div>
-                    <button type="button" class="btn-main" style="width: auto; padding: 7px 13px; font-size: 12px; background: #d97706; flex-shrink: 0;" onclick="refreshFounderData()"><i class="fa-solid fa-rotate"></i> تحديث</button>
-                </div>
-
-                <div id="founder-users-container">
-                    <p style="text-align: center; color: #64748b; font-size: 13px;">جاري جلب البيانات...</p>
+                    <div class="line-box">
+                        <label for="iranianLine">Iranian Line</label>
+                        <input type="number" id="iranianLine" placeholder="-" oninput="autoSaveToday()">
+                    </div>
                 </div>
             </div>
-            <div class="footer">تم التصميم بواسطة مصطفى قيس قاسم © 2026</div>
+
+            <div class="equip-card">
+                <label>Solar A:</label>
+                <div class="status-buttons">
+                    <button type="button" id="solarA_off" class="status-btn active-off" onclick="setSolarStatus('A', 'off')">متوقفة</button>
+                    <button type="button" id="solarA_on" class="status-btn" onclick="setSolarStatus('A', 'on')">بالعمل</button>
+                </div>
+                <div id="solarA_pressures" class="pressures-row">
+                    <input type="number" id="solarA_suc" placeholder="Suction" oninput="autoSaveToday()">
+                    <input type="number" id="solarA_dis" placeholder="Discharge" oninput="autoSaveToday()">
+                </div>
+            </div>
+
+            <div class="equip-card">
+                <label>Solar B:</label>
+                <div class="status-buttons">
+                    <button type="button" id="solarB_off" class="status-btn active-off" onclick="setSolarStatus('B', 'off')">متوقفة</button>
+                    <button type="button" id="solarB_on" class="status-btn" onclick="setSolarStatus('B', 'on')">بالعمل</button>
+                </div>
+                <div id="solarB_pressures" class="pressures-row">
+                    <input type="number" id="solarB_suc" placeholder="Suction" oninput="autoSaveToday()">
+                    <input type="number" id="solarB_dis" placeholder="Discharge" oninput="autoSaveToday()">
+                </div>
+            </div>
+
+            <div class="results-grid">
+                <div id="box1" class="result-box">
+                    <label>TOTAL (M³/DAY)</label>
+                    <input type="text" id="finalResult1" value="-" readonly>
+                </div>
+                <div id="box2" class="result-box">
+                    <label>MMSCF/DAY</label>
+                    <input type="text" id="finalResult2" value="-" readonly>
+                </div>
+            </div>
+
+            <div class="equip-card">
+                <label for="shiftNotes">الملاحظات:</label>
+                <textarea id="shiftNotes" rows="2" placeholder="اكتب ملاحظات الوردية..." oninput="autoSaveToday()"></textarea>
+            </div>
+
+            <button type="button" class="btn-primary" onclick="openPrintableSheetForData()">
+                <i class="fa-solid fa-eye"></i> معاينة ومشاركة ورقة القرائات
+            </button>
+        </div>
+    </section>
+
+    <!-- الأرشيف -->
+    <section id="archive-section" class="content">
+        <div class="section-top-nav">
+            <button type="button" class="back-btn" onclick="switchTab('dashboard-section')">
+                <i class="fa-solid fa-arrow-right"></i> الرئيسية
+            </button>
+            <button type="button" class="back-btn" onclick="openArchiveSection()">
+                <i class="fa-solid fa-rotate"></i> تحديث الأرشيف
+            </button>
+        </div>
+        <div id="archive-records-container"></div>
+    </section>
+
+    <!-- لوحة الإدارة / المؤسس -->
+    <section id="founder-panel-section" class="content">
+        <div class="section-top-nav">
+            <button type="button" class="back-btn" onclick="switchTab('dashboard-section')">
+                <i class="fa-solid fa-arrow-right"></i> الرئيسية
+            </button>
+            <button type="button" class="back-btn" onclick="refreshFounderData()">
+                <i class="fa-solid fa-rotate"></i> تحديث
+            </button>
         </div>
 
+        <div class="shift-meta-card">
+            <h2 id="admin-panel-header-title" style="font-size:16px; font-weight:900;">لوحة تحكم المؤسس</h2>
+            <p id="admin-panel-header-sub" style="font-size:12px; color:var(--text-muted); font-weight:700; margin-top:2px;"></p>
+        </div>
+
+        <div class="founder-tabs-bar">
+            <button type="button" id="ftab-pending" class="founder-tab-btn active" onclick="selectFounderTab('pending', this)">
+                الطلبات <span id="count-pending" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-all" class="founder-tab-btn" onclick="selectFounderTab('all', this)">
+                الكل <span id="count-all" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-shift-1" class="founder-tab-btn" onclick="selectFounderTab('shift-1', this)">
+                وجبة 1 <span id="count-shift-1" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-shift-2" class="founder-tab-btn" onclick="selectFounderTab('shift-2', this)">
+                وجبة 2 <span id="count-shift-2" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-shift-3" class="founder-tab-btn" onclick="selectFounderTab('shift-3', this)">
+                وجبة 3 <span id="count-shift-3" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-shift-4" class="founder-tab-btn" onclick="selectFounderTab('shift-4', this)">
+                وجبة 4 <span id="count-shift-4" class="tab-count-badge">0</span>
+            </button>
+            <button type="button" id="ftab-gov-staff" class="founder-tab-btn" onclick="selectFounderTab('gov-staff', this)">
+                المحافظات <span id="count-gov-staff" class="tab-count-badge">0</span>
+            </button>
+        </div>
+
+        <div class="shift-meta-card">
+            <div id="founder-active-tab-title" style="font-size:13.5px; font-weight:900;"></div>
+            <div id="founder-active-tab-desc" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;"></div>
+        </div>
+
+        <div id="founder-users-container"></div>
+    </section>
+</div>
+
+<!-- مودال صورة الهوية -->
+<div id="idImageModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">صورة الهوية</h3>
+            <button type="button" class="modal-close-btn" onclick="closeIdModal()">✕</button>
+        </div>
+        <img id="modal-id-img" src="" alt="هوية الموظف" style="width:100%; border-radius:12px;">
     </div>
+</div>
 
-    <!-- نافذة إدارة صورة ورقة القرائات -->
-    <div id="readingSheetConfigModal" class="modal-overlay">
-        <div class="modal-body" style="max-width: 560px; text-align: center;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <h3 style="color: #0369a1; font-size: 16px; font-weight: 800; font-family: 'Cairo', sans-serif;">
-                    <i class="fa-solid fa-file-lines"></i> صورة ورقة القرائات
-                </h3>
-                <button type="button" onclick="closeReadingSheetConfigModal()" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p style="font-size: 12.5px; color: #475569; font-weight: 700; line-height: 1.6;">
-                اختر ملف الصورة (مربعة، مستطيلة، أو بأي قياس) وستظهر بنفس قياسها الحقيقي لتثبيت القراءات عليها.
-            </p>
-            <input type="file" id="reading-sheet-file-input" accept="image/*" style="display:none;" onchange="handleReadingSheetTemplateUpload(event)">
-            <div id="reading-sheet-preview-box" style="padding:4px; min-height:90px; display:flex; align-items:center; justify-content:center;">
-                <img id="reading-sheet-preview-img" src="" alt="معاينة صورة ورقة القرائات" style="display:none; width:auto; height:auto; max-width:100%; border-radius:6px; border:1px solid #cbd5e1;">
-                <span id="reading-sheet-empty-label" style="font-size:12.5px; color:#64748b; font-weight:700;">لا توجد صورة مثبتة لورقة القرائات حالياً.</span>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" id="reading-sheet-upload-btn" class="btn-main" style="background:#0284c7;" onclick="triggerReadingSheetTemplatePicker()">
-                    <i class="fa-solid fa-upload"></i>
-                    <span id="reading-sheet-upload-label">اختيار وتثبيت صورة الورقة</span>
-                </button>
-                <button type="button" class="btn-main" style="background:#0d9488;" onclick="openBoxLayoutEditorModal()">
-                    <i class="fa-solid fa-hand-pointer"></i>
-                    <span>ترتيب البوكسات وتعديل الخط</span>
-                </button>
-                <button type="button" id="reading-sheet-remove-btn" class="btn-main" style="background:#dc2626; display:none;" onclick="removeReadingSheetTemplate()">
-                    <i class="fa-solid fa-trash"></i>
-                    <span>إزالة الصورة</span>
-                </button>
-            </div>
-            <button type="button" class="btn-main" style="background: #334155;" onclick="closeReadingSheetConfigModal()">إغلاق</button>
+<!-- مودال نقل الوجبة / كادر المحافظات -->
+<div id="shiftGroupModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">تحديد / نقل الوجبة</h3>
+            <button type="button" class="modal-close-btn" onclick="closeShiftGroupModal()">✕</button>
         </div>
+        <p id="shift-emp-subtitle" style="font-size:12.5px; color:var(--text-muted); font-weight:700; margin-bottom:12px;"></p>
+        <button type="button" id="shift-opt-1" class="option-choice-btn" onclick="assignEmployeeShiftGroup(1)"><i class="fa-solid fa-clock"></i> وجبة 1</button>
+        <button type="button" id="shift-opt-2" class="option-choice-btn" onclick="assignEmployeeShiftGroup(2)"><i class="fa-solid fa-clock"></i> وجبة 2</button>
+        <button type="button" id="shift-opt-3" class="option-choice-btn" onclick="assignEmployeeShiftGroup(3)"><i class="fa-solid fa-clock"></i> وجبة 3</button>
+        <button type="button" id="shift-opt-4" class="option-choice-btn" onclick="assignEmployeeShiftGroup(4)"><i class="fa-solid fa-clock"></i> وجبة 4</button>
+        <button type="button" id="shift-opt-gov" class="option-choice-btn" onclick="assignEmployeeToGovernorateStaff()"><i class="fa-solid fa-map-location-dot"></i> كادر المحافظات</button>
     </div>
+</div>
 
-    <!-- نافذة ترتيب البوكسات الخمسة وتعديل حجم الخط (+ / —) على نفس قياس الصورة المختارة -->
-    <div id="boxLayoutEditorModal" class="modal-overlay">
-        <div class="modal-body" style="max-width: 780px;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <h3 style="color: #0369a1; font-size: 16px; font-weight: 800; font-family: 'Cairo', sans-serif;">
-                    <i class="fa-solid fa-hand-pointer"></i> ترتيب البوكسات على قياس الصورة
-                </h3>
-                <button type="button" onclick="closeBoxLayoutEditorModal()" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-
-            <div class="simple-drag-toolbar">
-                <div style="font-size:12px; font-weight:800; color:#0f172a;">
-                    اسحب أي بوكس إلى المكان الذي تريده على الصورة، واستخدم + و— لتعديل حجم الخط:
-                </div>
-                <div class="box-selector-pills">
-                    <button type="button" class="box-pill-btn active" id="pill-dateShift" onclick="selectEditorBox('dateShift')">1. بوكس التاريخ</button>
-                    <button type="button" class="box-pill-btn" id="pill-readings" onclick="selectEditorBox('readings')">2. بوكس القراءات (طولي)</button>
-                    <button type="button" class="box-pill-btn" id="pill-equipment" onclick="selectEditorBox('equipment')">3. الخطوط والسولارات</button>
-                    <button type="button" class="box-pill-btn" id="pill-results" onclick="selectEditorBox('results')">4. بوكس النتائج الحسابية</button>
-                    <button type="button" class="box-pill-btn" id="pill-notes" onclick="selectEditorBox('notes')">5. بوكس الملاحظات</button>
-                </div>
-
-                <div class="font-stepper-row">
-                    <span id="selected-box-font-title" style="font-size:12.5px; font-weight:800; color:#0369a1;">حجم خط (1. بوكس التاريخ):</span>
-                    <div class="font-stepper-btns">
-                        <button type="button" class="font-step-btn" title="تصغير الخط" onclick="stepBoxFontSize(-1)">—</button>
-                        <span id="selected-box-font-value" class="font-size-readout">10 px</span>
-                        <button type="button" class="font-step-btn" title="تكبير الخط" onclick="stepBoxFontSize(1)">+</button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="stage-wrapper-center">
-                <div id="layout-editor-stage" class="custom-sheet-stage">
-                    <img id="layout-editor-bg-img" class="custom-sheet-bg" src="" alt="صورة ورقة القرائات">
-                    <div id="layout-editor-boxes-layer"></div>
-                </div>
-            </div>
-
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-                <button type="button" id="save-layout-btn" class="btn-main" style="background:#0284c7;" onclick="saveSheetLayoutConfig()">
-                    <i class="fa-solid fa-check-double"></i> حفظ التعديلات (اعتماد للجميع)
-                </button>
-                <button type="button" class="btn-main" style="background:#d97706;" onclick="resetSheetLayoutToDefault()">
-                    <i class="fa-solid fa-rotate-left"></i> ضبط افتراضي
-                </button>
-                <button type="button" class="btn-main" style="background:#475569;" onclick="closeBoxLayoutEditorModal()">إغلاق</button>
-            </div>
+<!-- مودال المسؤوليات -->
+<div id="responsibilityModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">إسناد مسؤولية</h3>
+            <button type="button" class="modal-close-btn" onclick="closeResponsibilityModal()">✕</button>
         </div>
+        <p id="resp-emp-subtitle" style="font-size:12.5px; color:var(--text-muted); font-weight:700; margin-bottom:8px;"></p>
+        <div id="resp-current-holder-note" style="display:none; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:9px; font-size:11.5px; font-weight:800; margin-bottom:10px;"></div>
+        <button type="button" id="role-opt-1" class="option-choice-btn" onclick="assignEmployeeRole('مسؤول شعبة GTU')"><i class="fa-solid fa-shield-halved"></i> مسؤول شعبة GTU</button>
+        <button type="button" id="role-opt-2" class="option-choice-btn" onclick="assignEmployeeRole('مسؤول وحدة الإنتاج')"><i class="fa-solid fa-industry"></i> مسؤول وحدة الإنتاج</button>
+        <button type="button" id="role-opt-3" class="option-choice-btn" onclick="assignEmployeeRole('مهندس نوبة')"><i class="fa-solid fa-user-gear"></i> مهندس نوبة</button>
+        <button type="button" id="role-opt-4" class="option-choice-btn" onclick="assignEmployeeRole('مسؤول نوبة')"><i class="fa-solid fa-user-check"></i> مسؤول نوبة</button>
+        <button type="button" id="clear-role-btn" class="option-choice-btn" style="color:var(--danger); display:none;" onclick="assignEmployeeRole('')"><i class="fa-solid fa-eraser"></i> إزالة المسؤولية</button>
     </div>
+</div>
 
-    <!-- نافذة معاينة ومشاركة ورقة القراءات عبر واتساب كصورة عالية الدقة -->
-    <div id="readingSheetPrintModal" class="modal-overlay">
-        <div class="modal-body" style="max-width: 780px;">
-            <div class="no-print" style="display: flex; justify-content: space-between; align-items: center;">
-                <h3 style="color: #15803d; font-size: 16px; font-weight: 800; font-family: 'Cairo', sans-serif;">
-                    <i class="fa-brands fa-whatsapp"></i> معاينة ومشاركة ورقة القراءات عبر واتساب
-                </h3>
-                <button type="button" onclick="closeReadingSheetPrintModal()" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <div class="stage-wrapper-center">
-                <div id="reading-sheet-printable-stage" class="custom-sheet-stage">
-                    <img id="printable-sheet-bg-img" class="custom-sheet-bg" src="" alt="ورقة القرائات">
-                    <div id="printable-sheet-boxes-layer"></div>
-                </div>
-            </div>
-            <div class="no-print" style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
-                <button type="button" id="share-whatsapp-sheet-btn" class="whatsapp-share-btn" onclick="shareReadingSheetViaWhatsApp()">
-                    <i class="fa-brands fa-whatsapp"></i>
-                    <span id="share-whatsapp-sheet-label">مشاركة عبر واتساب</span>
-                </button>
-                <button type="button" id="print-modal-edit-layout-btn" class="btn-main" style="background:#0d9488; display:none;" onclick="closeReadingSheetPrintModal(); openBoxLayoutEditorModal();">
-                    <i class="fa-solid fa-hand-pointer"></i> ترتيب البوكسات وتعديل الخط
-                </button>
-                <button type="button" class="btn-main" style="background:#475569;" onclick="closeReadingSheetPrintModal()">إغلاق</button>
-            </div>
+<!-- مودال تفاصيل الأرشيف -->
+<div id="archiveDetailModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 id="modal-date-title" style="font-size:15px; font-weight:900;">تفاصيل الوردية</h3>
+            <button type="button" class="modal-close-btn" onclick="closeArchiveModal()">✕</button>
+        </div>
+        <div id="modal-content-details" style="display:flex; flex-direction:column; gap:8px;"></div>
+        <button type="button" id="archive-print-sheet-btn" class="btn-primary" style="margin-top:12px;">
+            <i class="fa-solid fa-file-image"></i> فتح ورقة القرائات ومشاركتها
+        </button>
+    </div>
+</div>
+
+<!-- مودال إعداد صورة ورقة القرائات -->
+<div id="readingSheetConfigModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">إعداد صورة ورقة القرائات</h3>
+            <button type="button" class="modal-close-btn" onclick="closeReadingSheetConfigModal()">✕</button>
+        </div>
+        <input type="file" id="reading-sheet-file-input" accept="image/*" style="display:none;" onchange="handleReadingSheetTemplateUpload(event)">
+        <div style="border:1.5px dashed var(--border); border-radius:14px; padding:12px; text-align:center; margin-bottom:12px; background:var(--surface-soft);">
+            <img id="reading-sheet-preview-img" src="" alt="معاينة الورقة" style="display:none; width:100%; border-radius:10px;">
+            <div id="reading-sheet-empty-label" style="padding:24px 8px; color:var(--text-muted); font-size:13px; font-weight:700;">لا توجد صورة مثبتة لورقة القرائات حالياً.</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" id="reading-sheet-upload-btn" class="btn-primary" onclick="triggerReadingSheetTemplatePicker()">
+                <i class="fa-solid fa-upload"></i> <span id="reading-sheet-upload-label">اختيار وتثبيت صورة الورقة</span>
+            </button>
+            <button type="button" class="btn-secondary" onclick="openBoxLayoutEditorModal()">
+                <i class="fa-solid fa-up-down-left-right"></i> ترتيب البوكسات وتعديل الخط
+            </button>
+            <button type="button" id="reading-sheet-remove-btn" class="btn-secondary" style="display:none; color:var(--danger);" onclick="removeReadingSheetTemplate()">
+                <i class="fa-solid fa-trash"></i> إزالة صورة الورقة
+            </button>
         </div>
     </div>
+</div>
 
-    <!-- نافذة عرض الهوية الشخصية للموظف -->
-    <div id="idImageModal" class="modal-overlay">
-        <div class="modal-body" style="text-align: center;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <h3 style="color: #0d9488; font-size: 16px;">هوية الموظف المرفوعة</h3>
-                <button type="button" onclick="closeIdModal()" style="background: none; border: none; font-size: 18px; cursor: pointer;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <img id="modal-id-img" src="" alt="صورة الهوية" style="max-width: 100%; border-radius: 8px; border: 1px solid #cbd5e1;">
-            <button type="button" class="btn-main" style="background: #64748b; margin-top: 10px;" onclick="closeIdModal()">إغلاق</button>
+<!-- مودال تعديل أماكن وحجوم البوكسات -->
+<div id="boxLayoutEditorModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">ترتيب البوكسات وتعديل الخط</h3>
+            <button type="button" class="modal-close-btn" onclick="closeBoxLayoutEditorModal()">✕</button>
         </div>
-    </div>
-
-    <!-- نافذة تحديد وجبة الموظف أو نقله إلى كادر المحافظات -->
-    <div id="shiftGroupModal" class="modal-overlay">
-        <div class="modal-body" style="max-width: 430px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <h3 style="color: #0284c7; font-size: 16px; font-weight: 800; font-family: 'Cairo', sans-serif;">نقل / تحديد وجبة الموظف</h3>
-                <button type="button" onclick="closeShiftGroupModal()" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p id="shift-emp-subtitle" style="font-size: 13px; color: #475569; font-weight: 700;"></p>
-            <div style="display: flex; flex-direction: column; gap: 9px; margin-top: 6px;">
-                <button type="button" class="role-option-btn" id="shift-opt-1" onclick="assignEmployeeShiftGroup(1)">
-                    <span>الوجبة الأولى (وجبة 1)</span>
-                    <i class="fa-solid fa-users"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="shift-opt-2" onclick="assignEmployeeShiftGroup(2)">
-                    <span>الوجبة الثانية (وجبة 2)</span>
-                    <i class="fa-solid fa-users"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="shift-opt-3" onclick="assignEmployeeShiftGroup(3)">
-                    <span>الوجبة الثالثة (وجبة 3)</span>
-                    <i class="fa-solid fa-users"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="shift-opt-4" onclick="assignEmployeeShiftGroup(4)">
-                    <span>الوجبة الرابعة (وجبة 4)</span>
-                    <i class="fa-solid fa-users"></i>
-                </button>
-                <button type="button" class="role-option-btn gov-opt" id="shift-opt-gov" onclick="assignEmployeeToGovernorateStaff()">
-                    <span>كادر المحافظات (يتطلب التواجد داخل الموقع)</span>
-                    <i class="fa-solid fa-map-location-dot"></i>
-                </button>
-            </div>
-            <button type="button" class="btn-main" style="background: #334155; margin-top: 10px;" onclick="closeShiftGroupModal()">إغلاق</button>
+        <div class="editor-pills">
+            <button type="button" id="pill-dateShift" class="editor-pill-btn active" onclick="selectEditorBox('dateShift')">التاريخ</button>
+            <button type="button" id="pill-readings" class="editor-pill-btn" onclick="selectEditorBox('readings')">القراءات</button>
+            <button type="button" id="pill-equipment" class="editor-pill-btn" onclick="selectEditorBox('equipment')">الخطوط والسولارات</button>
+            <button type="button" id="pill-results" class="editor-pill-btn" onclick="selectEditorBox('results')">النتائج</button>
+            <button type="button" id="pill-notes" class="editor-pill-btn" onclick="selectEditorBox('notes')">الملاحظات</button>
         </div>
-    </div>
-
-    <!-- نافذة إضافة مسؤولية للموظف -->
-    <div id="responsibilityModal" class="modal-overlay">
-        <div class="modal-body" style="max-width: 440px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <h3 style="color: #0d9488; font-size: 16px; font-weight: 800; font-family: 'Cairo', sans-serif;">إضافة مسؤولية للموظف</h3>
-                <button type="button" onclick="closeResponsibilityModal()" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #64748b;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <p id="resp-emp-subtitle" style="font-size: 13px; color: #475569; font-weight: 700;"></p>
-            <div id="resp-current-holder-note" style="display: none; background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 800; line-height: 1.5;"></div>
-
-            <div style="display: flex; flex-direction: column; gap: 9px; margin-top: 6px;">
-                <button type="button" class="role-option-btn" id="role-opt-1" onclick="assignEmployeeRole('مسؤول شعبة GTU')">
-                    <span>1. مسؤول شعبة GTU</span>
-                    <i class="fa-solid fa-shield-halved"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="role-opt-2" onclick="assignEmployeeRole('مسؤول وحدة الإنتاج')">
-                    <span>2. مسؤول وحدة الإنتاج</span>
-                    <i class="fa-solid fa-industry"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="role-opt-3" onclick="assignEmployeeRole('مهندس نوبة')">
-                    <span>3. مهندس نوبة</span>
-                    <i class="fa-solid fa-user-gear"></i>
-                </button>
-                <button type="button" class="role-option-btn" id="role-opt-4" onclick="assignEmployeeRole('مسؤول نوبة')">
-                    <span>4. مسؤول نوبة</span>
-                    <i class="fa-solid fa-clipboard-user"></i>
-                </button>
-            </div>
-
-            <div style="display: flex; gap: 8px; margin-top: 10px;">
-                <button type="button" id="clear-role-btn" class="btn-main" style="background: #64748b; display: none;" onclick="assignEmployeeRole('')">إزالة المسؤولية</button>
-                <button type="button" class="btn-main" style="background: #334155;" onclick="closeResponsibilityModal()">إغلاق</button>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; background:var(--surface-soft); padding:8px 12px; border-radius:11px;">
+            <span id="selected-box-font-title" style="font-size:12px; font-weight:800;">حجم خط:</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" class="mini-admin-btn" onclick="stepBoxFontSize(-1)">—</button>
+                <span id="selected-box-font-value" style="font-size:12.5px; font-weight:900; min-width:44px; text-align:center;">11 px</span>
+                <button type="button" class="mini-admin-btn" onclick="stepBoxFontSize(1)">+</button>
             </div>
         </div>
-    </div>
-
-    <!-- نافذة عرض تفاصيل اليوم الأرشيفي -->
-    <div id="archiveDetailModal" class="modal-overlay">
-        <div class="modal-body">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <h3 id="modal-date-title" style="color: #0d9488; font-size: 16px; font-weight: 800;">تفاصيل الوردية</h3>
-                <button type="button" onclick="closeArchiveModal()" style="background: none; border: none; font-size: 18px; cursor: pointer;"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <div id="modal-content-details" style="display: flex; flex-direction: column; gap: 10px; font-size: 13px;"></div>
-            <div style="display:flex; gap:8px; margin-top: 10px;">
-                <button type="button" id="archive-print-sheet-btn" class="btn-main" style="background: #16a34a;">
-                    <i class="fa-brands fa-whatsapp"></i> معاينة ومشاركة عبر واتساب
-                </button>
-                <button type="button" class="btn-main" style="background: #64748b;" onclick="closeArchiveModal()">إغلاق</button>
-            </div>
+        <div id="layout-editor-stage" class="sheet-stage">
+            <img id="layout-editor-bg-img" src="" alt="قالب الورقة">
+            <div id="layout-editor-boxes-layer" class="sheet-boxes-layer"></div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+            <button type="button" id="save-layout-btn" class="btn-primary" onclick="saveSheetLayoutConfig()">
+                <i class="fa-solid fa-floppy-disk"></i> حفظ التعديلات
+            </button>
+            <button type="button" class="btn-secondary" style="width:auto;" onclick="resetSheetLayoutToDefault()">
+                افتراضي
+            </button>
         </div>
     </div>
+</div>
 
-    <script src="app.js"></script>
-    <script>
-        if ("serviceWorker" in navigator) {
-            window.addEventListener("load", () => {
-                navigator.serviceWorker.register("/mtarakm/sw.js").catch((err) => {
-                    console.warn("SW note:", err.message);
-                });
-            });
-        }
-    </script>
+<!-- مودال معاينة ومشاركة ورقة القرائات -->
+<div id="readingSheetPrintModal" class="modal-backdrop">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="font-size:15px; font-weight:900;">معاينة ومشاركة ورقة القرائات عبر واتساب</h3>
+            <button type="button" class="modal-close-btn" onclick="closeReadingSheetPrintModal()">✕</button>
+        </div>
+        <div id="reading-sheet-printable-stage" class="sheet-stage">
+            <img id="printable-sheet-bg-img" src="" alt="ورقة القرائات">
+            <div id="printable-sheet-boxes-layer" class="sheet-boxes-layer"></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
+            <button type="button" id="share-whatsapp-sheet-btn" class="btn-primary" onclick="shareReadingSheetViaWhatsApp()">
+                <i class="fa-brands fa-whatsapp"></i> <span id="share-whatsapp-sheet-label">مشاركة عبر واتساب</span>
+            </button>
+            <button type="button" id="print-modal-edit-layout-btn" class="btn-secondary" style="display:none;" onclick="closeReadingSheetPrintModal(); openBoxLayoutEditorModal();">
+                <i class="fa-solid fa-up-down-left-right"></i> ترتيب البوكسات وتعديل الخط
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
