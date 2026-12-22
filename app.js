@@ -376,11 +376,24 @@ function formatTotalWithUnit(val) {
 
 function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
-    const digitsOnly = String(num).replace(/[^0-9]/g, '');
+    const rawStr = String(num).replace(/,/g, '').trim();
+    if (!rawStr || rawStr === '-') return '-';
+
+    const numericVal = parseFloat(rawStr);
+    if (isNaN(numericVal)) return '-';
+    if (numericVal === 0) return '0';
+
+    const normalizedVal = numericVal >= 1000000 ? numericVal / 1000000 : numericVal;
+    const digitsOnly = String(normalizedVal).replace(/[^0-9]/g, '');
     if (!digitsOnly) return '-';
-    const firstFour = digitsOnly.slice(0, 4);
-    if (firstFour.length <= 3) return firstFour;
-    return `${firstFour.slice(0, 3)},${firstFour.slice(3)}`;
+
+    if (normalizedVal >= 100) {
+        const four = digitsOnly.slice(0, 4);
+        return four.length <= 3 ? four : `${four.slice(0, 3)},${four.slice(3)}`;
+    } else {
+        const three = digitsOnly.slice(0, 3);
+        return three.length <= 2 ? three : `${three.slice(0, 2)},${three.slice(2)}`;
+    }
 }
 
 function formatMmscfWithUnit(val) {
@@ -2675,7 +2688,7 @@ function buildCustomRangeCalculatorElement() {
             <div style="margin-top:10px; background:linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%); border:1.5px solid #10b981; border-radius:12px; padding:12px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
                     <span style="font-size:12.5px; font-weight:900; color:#065f46;">
-                        <i class="fa-solid fa-square-poll-vertical"></i> نتيجة الفترة من (${defaultFrom}) إلى (${defaultTo})
+                        <i class="fa-solid fa-square-poll-vertical"></i> نتيجة الفترة من (<span dir="ltr" style="unicode-bidi:isolate;">${defaultFrom}</span>) إلى (<span dir="ltr" style="unicode-bidi:isolate;">${defaultTo}</span>)
                     </span>
                     <button type="button" onclick="copyCustomDateRangeSummary('${defaultFrom}', '${defaultTo}')" style="background:#0d9488; color:#ffffff; border:none; border-radius:8px; padding:5px 10px; font-size:11.5px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; gap:5px;">
                         <i class="fa-solid fa-copy"></i> نسخ الملخص
@@ -2705,11 +2718,11 @@ function buildCustomRangeCalculatorElement() {
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <div>
                 <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">من تاريخ</label>
-                <input type="date" id="custom-range-from" value="${defaultFrom}" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a;">
+                <input type="date" id="custom-range-from" value="${defaultFrom}" dir="ltr" lang="en-GB" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a; text-align:left; unicode-bidi:isolate;">
             </div>
             <div>
                 <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">إلى تاريخ</label>
-                <input type="date" id="custom-range-to" value="${defaultTo}" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a;">
+                <input type="date" id="custom-range-to" value="${defaultTo}" dir="ltr" lang="en-GB" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a; text-align:left; unicode-bidi:isolate;">
             </div>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px;">
@@ -2732,7 +2745,7 @@ function buildArchiveDayCardElement(d) {
     const card = document.createElement('div');
     card.className = 'archive-card';
     card.innerHTML = `
-        <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: ${d.date}</h4>
+        <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: <span dir="ltr" style="unicode-bidi:isolate;">${d.date}</span></h4>
         <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
         <p><strong>MMSCF/DAY:</strong> ${formatMmscfWithUnit(d.m3day)}</p>
     `;
@@ -2810,8 +2823,8 @@ function renderArchiveSectionContent() {
             <button type="button" onclick="backToArchiveOverview()" style="background:#0f172a; color:#ffffff; border:none; border-radius:10px; padding:8px 14px; font-size:12.5px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; gap:6px;">
                 <i class="fa-solid fa-arrow-right"></i> العودة إلى ملفات الأشهر والسجل
             </button>
-            <span style="background:#e2e8f0; color:#0f172a; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:800;">
-                ملف الشهر: ${selectedCompletedMonthKey} (${monthDays.length} يوم)
+            <span style="background:#e2e8f0; color:#0f172a; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:800;" dir="ltr">
+                ${selectedCompletedMonthKey} (${monthDays.length})
             </span>
         `;
         container.appendChild(topBar);
@@ -2864,7 +2877,7 @@ function renderArchiveSectionContent() {
             folderCard.style.cssText = 'border-right-color:#0284c7; background:#f8fafc; margin-bottom:10px;';
             folderCard.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <h4 style="margin:0; color:#0f172a;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${mTitle} (${mKey})</h4>
+                    <h4 style="margin:0; color:#0f172a;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${mTitle} <span dir="ltr" style="unicode-bidi:isolate;">(${mKey})</span></h4>
                     <span style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px;">${mDays.length} يوم • فتح الملف</span>
                 </div>
                 <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</span></p>
