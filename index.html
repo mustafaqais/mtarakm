@@ -564,6 +564,13 @@
         </div>
     </div>
 
+    <!-- قائمة إجراءات الموظف الثابتة (Bottom Sheet) -->
+    <div id="empMenuBackdrop" class="emp-menu-backdrop" onclick="closeEmployeeActionMenu()"></div>
+    <div id="empActionSheet" class="emp-action-sheet" role="dialog" aria-modal="true">
+        <div id="empActionSheetTitle" style="font-weight:800; font-size:14px; color:#0f172a; padding:4px 6px 10px; border-bottom:1px solid #e2e8f0; margin-bottom:8px;"></div>
+        <div id="empActionSheetItems" style="display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+
     <script src="app.js"></script>
     <script>
         if ("serviceWorker" in navigator) {
