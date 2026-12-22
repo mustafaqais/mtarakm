@@ -111,13 +111,29 @@ let customRangeFilter = {
 };
 
 function safeLocalStorageGet(key) {
-    try { return localStorage.getItem(key); } catch (e) { return null; }
+    try {
+        return localStorage.getItem(key);
+    } catch (e) {
+        return null;
+    }
 }
+
 function safeLocalStorageSet(key, value) {
-    try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch (e) {
+        console.warn("LocalStorage write skipped (quota/blocked):", key, e.message);
+        return false;
+    }
 }
+
 function safeLocalStorageRemove(key) {
-    try { localStorage.removeItem(key); } catch (e) {}
+    try {
+        localStorage.removeItem(key);
+    } catch (e) {
+        console.warn("LocalStorage remove skipped:", key, e.message);
+    }
 }
 
 document.addEventListener("click", function(e) {
@@ -149,7 +165,11 @@ document.addEventListener("pointerup", function() {
 
 async function ensureFirebaseSession() {
     if (!auth.currentUser) {
-        try { await auth.signInAnonymously(); } catch (e) {}
+        try {
+            await auth.signInAnonymously();
+        } catch (e) {
+            console.warn("Anonymous auth note:", e.code);
+        }
     }
 }
 
@@ -184,14 +204,18 @@ function attachReadingSheetLayoutListener() {
     if (unsubscribeReadingSheetLayout) return;
     unsubscribeReadingSheetLayout = db.collection("app_settings_gas").doc("reading_sheet_layout")
         .onSnapshot((docSnap) => {
-            sheetBoxLayout = docSnap.exists
-                ? normalizeBoxLayout(docSnap.data())
-                : JSON.parse(JSON.stringify(DEFAULT_SHEET_BOX_LAYOUT));
+            if (docSnap.exists) {
+                sheetBoxLayout = normalizeBoxLayout(docSnap.data());
+            } else {
+                sheetBoxLayout = JSON.parse(JSON.stringify(DEFAULT_SHEET_BOX_LAYOUT));
+            }
             if (document.getElementById('boxLayoutEditorModal').style.display === 'flex' && !activeDragBoxKey) {
                 renderEditorBoxesLayer();
                 updateFontStepperDisplay();
             }
-        }, () => {});
+        }, (err) => {
+            console.warn("Reading sheet layout listener note:", err.message);
+        });
 }
 
 function renderReadingSheetTemplateUI(templateUrl) {
@@ -230,8 +254,15 @@ function attachReadingSheetTemplateListener() {
     if (unsubscribeReadingSheetTemplate) return;
     unsubscribeReadingSheetTemplate = db.collection("app_settings_gas").doc("reading_sheet_template")
         .onSnapshot((docSnap) => {
-            renderReadingSheetTemplateUI(docSnap.exists ? (docSnap.data().imageUrl || '') : '');
-        }, () => {});
+            if (docSnap.exists) {
+                const data = docSnap.data() || {};
+                renderReadingSheetTemplateUI(data.imageUrl || '');
+            } else {
+                renderReadingSheetTemplateUI('');
+            }
+        }, (err) => {
+            console.warn("Reading sheet template listener note:", err.message);
+        });
 }
 
 function openReadingSheetModal() {
@@ -250,7 +281,10 @@ function closeReadingSheetConfigModal() {
 function triggerReadingSheetTemplatePicker() {
     if (!hasAdminPanelAccess(currentEmployee)) return;
     const input = document.getElementById('reading-sheet-file-input');
-    if (input) { input.value = ''; input.click(); }
+    if (input) {
+        input.value = '';
+        input.click();
+    }
 }
 
 async function handleReadingSheetTemplateUpload(event) {
@@ -272,15 +306,19 @@ async function handleReadingSheetTemplateUpload(event) {
         img.onload = async function() {
             const canvas = document.createElement('canvas');
             const MAX_SIDE = 1300;
-            let width = img.width, height = img.height;
+            let width = img.width;
+            let height = img.height;
+
             if (width > height) {
                 if (width > MAX_SIDE) { height = Math.round((height * MAX_SIDE) / width); width = MAX_SIDE; }
             } else {
                 if (height > MAX_SIDE) { width = Math.round((width * MAX_SIDE) / height); height = MAX_SIDE; }
             }
+
             canvas.width = width;
             canvas.height = height;
-            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
             const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
             try {
@@ -307,6 +345,7 @@ async function handleReadingSheetTemplateUpload(event) {
 async function removeReadingSheetTemplate() {
     if (!hasAdminPanelAccess(currentEmployee)) return;
     if (!confirm('هل تريد إزالة صورة الورقة المثبتة؟')) return;
+
     await ensureFirebaseSession();
     try {
         await db.collection("app_settings_gas").doc("reading_sheet_template").set({
@@ -331,8 +370,14 @@ function buildSolarUnitHtml(englishName, solarObj) {
     const isOn = Boolean(solarObj && solarObj.state === 'on');
     const sucVal = solarObj && solarObj.suc !== undefined && solarObj.suc !== '' ? solarObj.suc : '-';
     const disVal = solarObj && solarObj.dis !== undefined && solarObj.dis !== '' ? solarObj.dis : '-';
+
     const pressuresHtml = isOn
-        ? `<div class="solar-pressures-stack" style="margin-top:4px; color:#334155;"><div>Suction: <strong>${sucVal}</strong></div><div>Discharge: <strong>${disVal}</strong></div></div>`
+        ? `
+            <div class="solar-pressures-stack" style="margin-top:4px; color:#334155;">
+                <div>Suction: <strong>${sucVal}</strong></div>
+                <div>Discharge: <strong>${disVal}</strong></div>
+            </div>
+        `
         : '';
 
     return `
@@ -350,45 +395,70 @@ function stripUnitText(val) {
     if (val === undefined || val === null) return '';
     return String(val).replace(/m³\/day|m3\/day|mmscf\/day/gi, '').trim();
 }
+
 function formatTotalWithUnit(val) {
     const clean = stripUnitText(val);
     return (!clean || clean === '-') ? '-' : `${clean} M³/DAY`;
 }
+
 function formatMmscfFourDigits(num) {
     if (num === null || num === undefined) return '-';
-    let rawStr = String(num).replace(/mmscf\/day|m³\/day|m3\/day/gi, '').trim();
+    let rawStr = String(num)
+        .replace(/mmscf\/day|m³\/day|m3\/day/gi, '')
+        .trim();
     if (!rawStr || rawStr === '-') return '-';
-    if (/^\d+,\d+$/.test(rawStr)) rawStr = rawStr.replace(',', '.');
-    else rawStr = rawStr.replace(/,/g, '');
+
+    if (/^\d+,\d+$/.test(rawStr)) {
+        rawStr = rawStr.replace(',', '.');
+    } else {
+        rawStr = rawStr.replace(/,/g, '');
+    }
+
     let numericVal = parseFloat(rawStr);
     if (isNaN(numericVal)) return '-';
     if (numericVal === 0) return '0';
-    if (numericVal >= 1000000) numericVal = numericVal / 1000000;
-    else if (Number.isInteger(numericVal) && numericVal >= 1000 && numericVal < 100000) numericVal = numericVal / 100;
+
+    if (numericVal >= 1000000) {
+        numericVal = numericVal / 1000000;
+    } else if (Number.isInteger(numericVal) && numericVal >= 1000 && numericVal < 100000) {
+        numericVal = numericVal / 100;
+    }
+
     return Number(numericVal.toFixed(2)).toString();
 }
+
 function formatMmscfWithUnit(val) {
     const clean = stripUnitText(val);
     if (!clean || clean === '-') return '-';
     const formatted = formatMmscfFourDigits(clean);
     return formatted === '-' ? '-' : `${formatted} MMSCF/DAY`;
 }
+
 function resolveMmscfDisplayValue(recordData) {
     if (!recordData) return '-';
     const totalNum = parseNumericMetric(recordData.total);
     if (totalNum !== null && totalNum > 0) {
-        return formatMmscfWithUnit((totalNum * 35.3147) / 1000000);
+        const computed = (totalNum * 35.3147) / 1000000;
+        return formatMmscfWithUnit(computed);
     }
+
     if (Array.isArray(recordData.flows)) {
-        let sum = 0, filledCount = 0;
+        let sum = 0;
+        let filledCount = 0;
         for (let i = 0; i < hours.length; i++) {
             const raw = recordData.flows[i] !== undefined ? String(recordData.flows[i]).trim() : '';
-            if (raw !== '' && !isNaN(Number(raw))) { sum += parseFloat(raw); filledCount++; }
+            if (raw !== '' && !isNaN(Number(raw))) {
+                sum += parseFloat(raw);
+                filledCount++;
+            }
         }
         if (filledCount === hours.length) {
-            return formatMmscfWithUnit(((sum * 2) * 35.3147) / 1000000);
+            const totalFromFlows = sum * 2;
+            const computed = (totalFromFlows * 35.3147) / 1000000;
+            return formatMmscfWithUnit(computed);
         }
     }
+
     return formatMmscfWithUnit(recordData.m3day);
 }
 
@@ -409,6 +479,7 @@ function buildFiveBoxesContent(recordData) {
             <span class="vertical-readings-cell">FLOW</span>
         </div>
     `;
+
     hours.forEach((h, i) => {
         const pal = HOUR_ROW_PALETTE[i % HOUR_ROW_PALETTE.length];
         tableRowsHtml += `
@@ -421,14 +492,25 @@ function buildFiveBoxesContent(recordData) {
         `;
     });
 
-    const notesText = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
+    const notesText = (d.notes && String(d.notes).trim() !== '')
+        ? String(d.notes).trim()
+        : 'لا توجد ملاحظات مسجلة.';
 
     return {
-        dateShift: `<div class="ltr-transparent-box"><div style="white-space:nowrap;"><strong>Date:</strong> ${d.date || getActiveShiftDateKey()}</div></div>`,
-        readings: `<div class="vertical-readings-table">${tableRowsHtml}</div>`,
+        dateShift: `
+            <div class="ltr-transparent-box">
+                <div style="white-space:nowrap;"><strong>Date:</strong> ${d.date || getActiveShiftDateKey()}</div>
+            </div>
+        `,
+        readings: `
+            <div class="vertical-readings-table">${tableRowsHtml}</div>
+        `,
         equipment: `
             <div class="ltr-transparent-box">
-                <div class="equip-inline-row" style="margin-bottom:6px;"><strong>Qutry Compressor:</strong> ${formatStatusBadgeHtml(qutryIsOn)}</div>
+                <div class="equip-inline-row" style="margin-bottom:6px;">
+                    <strong>Qutry Compressor:</strong>
+                    ${formatStatusBadgeHtml(qutryIsOn)}
+                </div>
                 <div style="margin-bottom:2px; white-space:nowrap;"><strong>National Line:</strong> <span>${nationalVal}</span></div>
                 <div style="margin-bottom:10px; white-space:nowrap;"><strong>Iranian Line:</strong> <span>${iranianVal}</span></div>
                 ${buildSolarUnitHtml('Solar A', d.solarA)}
@@ -457,7 +539,9 @@ function openBoxLayoutEditorModal() {
     }
     closeReadingSheetConfigModal();
     const bgImg = document.getElementById('layout-editor-bg-img');
-    if (bgImg) bgImg.src = currentReadingSheetTemplateImage || '';
+    if (bgImg) {
+        bgImg.src = currentReadingSheetTemplateImage || '';
+    }
     selectEditorBox(selectedEditorBoxKey || 'dateShift');
     renderEditorBoxesLayer();
     document.getElementById('boxLayoutEditorModal').style.display = 'flex';
@@ -490,7 +574,8 @@ function updateFontStepperDisplay() {
 function stepBoxFontSize(delta) {
     const cfg = sheetBoxLayout[selectedEditorBoxKey];
     if (!cfg) return;
-    cfg.fontSize = Math.max(7, Math.min(28, Number(cfg.fontSize || 10) + delta));
+    const nextSize = Math.max(7, Math.min(28, Number(cfg.fontSize || 10) + delta));
+    cfg.fontSize = nextSize;
     updateFontStepperDisplay();
     renderEditorBoxesLayer();
 }
@@ -509,7 +594,12 @@ function renderEditorBoxesLayer() {
         div.style.left = `${cfg.x}%`;
         div.style.top = `${cfg.y}%`;
         div.style.fontSize = `${cfg.fontSize}px`;
-        div.innerHTML = `<span class="sheet-box-badge"><i class="fa-solid fa-arrows-up-down-left-right"></i> ${cfg.label}</span><div>${sampleBoxes[key]}</div>`;
+
+        div.innerHTML = `
+            <span class="sheet-box-badge"><i class="fa-solid fa-arrows-up-down-left-right"></i> ${cfg.label}</span>
+            <div>${sampleBoxes[key]}</div>
+        `;
+
         div.addEventListener("pointerdown", function(e) {
             e.preventDefault();
             e.stopPropagation();
@@ -518,6 +608,7 @@ function renderEditorBoxesLayer() {
             dragStartPointer = { x: e.clientX, y: e.clientY };
             dragStartBoxPos = { x: cfg.x, y: cfg.y };
         });
+
         layer.appendChild(div);
     });
 }
@@ -526,6 +617,7 @@ async function saveSheetLayoutConfig() {
     if (!hasAdminPanelAccess(currentEmployee)) return;
     const btn = document.getElementById('save-layout-btn');
     if (btn) btn.disabled = true;
+
     await ensureFirebaseSession();
     try {
         await db.collection("app_settings_gas").doc("reading_sheet_layout").set({
@@ -550,6 +642,7 @@ function resetSheetLayoutToDefault() {
 
 function openPrintableSheetForData(recordData) {
     closeArchiveModal();
+
     if (!currentReadingSheetTemplateImage) {
         if (hasAdminPanelAccess(currentEmployee)) {
             alert('⚠️ لم يتم تثبيت (صورة ورقة القرائات) بعد. افتح أيقونة (صورة ورقة القرائات) لاختيارها وتثبيتها أولاً.');
@@ -559,6 +652,7 @@ function openPrintableSheetForData(recordData) {
         }
         return;
     }
+
     const targetRecord = recordData || collectCurrentFormData();
     activeSheetRecordForExport = targetRecord;
 
@@ -584,6 +678,7 @@ function openPrintableSheetForData(recordData) {
             boxesLayer.appendChild(boxEl);
         });
     }
+
     document.getElementById('readingSheetPrintModal').style.display = 'flex';
 }
 
@@ -600,6 +695,7 @@ function loadImageElement(src) {
         img.src = src;
     });
 }
+
 function drawRoundedRectCanvas(ctx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -610,17 +706,25 @@ function drawRoundedRectCanvas(ctx, x, y, w, h, r) {
     ctx.arcTo(x, y, x + w, y, radius);
     ctx.closePath();
 }
+
 function wrapCanvasLines(ctx, text, maxWidth) {
     const paragraphs = String(text || '').split('\n');
     const lines = [];
     paragraphs.forEach(para => {
         const words = para.split(/\s+/).filter(Boolean);
-        if (words.length === 0) { lines.push(''); return; }
+        if (words.length === 0) {
+            lines.push('');
+            return;
+        }
         let current = words[0];
         for (let i = 1; i < words.length; i++) {
             const testLine = current + ' ' + words[i];
-            if (ctx.measureText(testLine).width <= maxWidth) current = testLine;
-            else { lines.push(current); current = words[i]; }
+            if (ctx.measureText(testLine).width <= maxWidth) {
+                current = testLine;
+            } else {
+                lines.push(current);
+                current = words[i];
+            }
         }
         lines.push(current);
     });
@@ -657,10 +761,13 @@ async function renderHighResReadingSheetBlob(recordData) {
 
     {
         const cfg = sheetBoxLayout.dateShift;
-        const x = (cfg.x / 100) * canvasW, y = (cfg.y / 100) * canvasH;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 11) * exportScale);
         ctx.save();
-        ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
         ctx.fillText(`Date: ${dateStr}`, x + pad, y + pad);
@@ -668,16 +775,20 @@ async function renderHighResReadingSheetBlob(recordData) {
     }
 
     const eqCfg = sheetBoxLayout.equipment;
-    const eqX = (eqCfg.x / 100) * canvasW, eqY = (eqCfg.y / 100) * canvasH;
+    const eqX = (eqCfg.x / 100) * canvasW;
+    const eqY = (eqCfg.y / 100) * canvasH;
     const eqFontSize = Math.round((eqCfg.fontSize || 10) * exportScale);
     const eqBoxW = Math.max(Math.round(canvasW * 0.28), Math.min(Math.round(canvasW * 0.36), canvasW - eqX - pad * 2));
 
     const rdCfg = sheetBoxLayout.readings;
-    const rdX = (rdCfg.x / 100) * canvasW, rdY = (rdCfg.y / 100) * canvasH;
+    const rdX = (rdCfg.x / 100) * canvasW;
+    const rdY = (rdCfg.y / 100) * canvasH;
     const rdFontSize = Math.round((rdCfg.fontSize || 11) * exportScale);
 
     {
-        const maxWidthBeforeEq = (eqX > rdX + Math.round(canvasW * 0.35)) ? (eqX - rdX - gap) : Math.round(canvasW * 0.54);
+        const maxWidthBeforeEq = (eqX > rdX + Math.round(canvasW * 0.35))
+            ? (eqX - rdX - gap)
+            : Math.round(canvasW * 0.54);
         const tableW = Math.max(Math.round(canvasW * 0.36), Math.min(Math.round(canvasW * 0.54), maxWidthBeforeEq));
         const colW = tableW / 4;
         const rowH = Math.round(rdFontSize * 1.95);
@@ -695,20 +806,27 @@ async function renderHighResReadingSheetBlob(recordData) {
                 ctx.stroke();
 
                 ctx.save();
-                ctx.direction = 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.direction = 'ltr';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
                 ctx.font = `${isHeader || cIdx === 0 ? 900 : 700} ${Math.round(rdFontSize * 0.84)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = isHeader ? '#ffffff' : '#0f172a';
                 ctx.fillText(String(txt || '-'), cx + colW / 2, ry + rowH / 2);
                 ctx.restore();
             });
         };
+
         drawRow(0, ['TIME', 'GRID', 'STRAT', 'FLOW'], true);
-        hours.forEach((h, i) => drawRow(i + 1, [h, grids[i] || '-', strats[i] || '-', flows[i] || '-'], false));
+        hours.forEach((h, i) => {
+            drawRow(i + 1, [h, grids[i] || '-', strats[i] || '-', flows[i] || '-'], false);
+        });
     }
 
     {
-        let x = eqX, y = eqY;
+        let x = eqX;
+        let y = eqY;
         const lineH = Math.round(eqFontSize * 1.45);
+
         const solarAOn = Boolean(d.solarA && d.solarA.state === 'on');
         const solarBOn = Boolean(d.solarB && d.solarB.state === 'on');
         const solarAH = solarAOn ? Math.round(lineH * 3.1) : Math.round(lineH * 1.65);
@@ -716,21 +834,28 @@ async function renderHighResReadingSheetBlob(recordData) {
 
         const drawStatusTag = (label, isOn, curY) => {
             ctx.save();
-            ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+            ctx.direction = 'ltr';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
             ctx.font = `900 ${Math.round(eqFontSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
             ctx.fillStyle = '#0f172a';
             ctx.fillText(`${label}:`, x + pad, curY);
+
             const statusText = isOn ? 'بالعمل' : 'متوقفة';
             const badgeW = Math.round(eqFontSize * 4.0);
             const badgeH = Math.round(eqFontSize * 1.3);
             const badgeX = x + eqBoxW - badgeW - pad;
+
             ctx.fillStyle = isOn ? '#dcfce7' : '#fee2e2';
             drawRoundedRectCanvas(ctx, badgeX, curY - 2, badgeW, badgeH, 6);
             ctx.fill();
             ctx.strokeStyle = isOn ? '#22c55e' : '#ef4444';
             ctx.lineWidth = Math.max(1, exportScale * 0.8);
             ctx.stroke();
-            ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+            ctx.direction = 'rtl';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
             ctx.fillStyle = isOn ? '#15803d' : '#b91c1c';
             ctx.font = `800 ${Math.round(eqFontSize * 0.84)}px 'Cairo', sans-serif`;
             ctx.fillText(statusText, badgeX + badgeW / 2, curY - 2 + badgeH / 2);
@@ -739,8 +864,11 @@ async function renderHighResReadingSheetBlob(recordData) {
 
         drawStatusTag('Qutry Compressor', d.qutry === 'on', y);
         y += lineH;
+
         ctx.save();
-        ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.font = `800 ${Math.round(eqFontSize * 0.9)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
         ctx.fillText(`National Line: ${d.national || '-'}`, x + pad, y);
@@ -753,35 +881,45 @@ async function renderHighResReadingSheetBlob(recordData) {
             const isOn = Boolean(solarObj && solarObj.state === 'on');
             const suc = (solarObj && solarObj.suc) ? solarObj.suc : '-';
             const dis = (solarObj && solarObj.dis) ? solarObj.dis : '-';
+
             ctx.fillStyle = '#f1f5f9';
             drawRoundedRectCanvas(ctx, x, y, eqBoxW, blockH, 8);
             ctx.fill();
             ctx.strokeStyle = '#cbd5e1';
             ctx.lineWidth = Math.max(1, exportScale * 0.8);
             ctx.stroke();
+
             drawStatusTag(title, isOn, y + pad);
             if (isOn) {
                 ctx.save();
-                ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+                ctx.direction = 'ltr';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
                 ctx.font = `700 ${Math.round(eqFontSize * 0.88)}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
                 ctx.fillStyle = '#334155';
                 ctx.fillText(`Suction: ${suc}`, x + pad * 2, y + pad + lineH);
                 ctx.fillText(`Discharge: ${dis}`, x + pad * 2, y + pad + lineH * 2);
                 ctx.restore();
             }
+
             y += blockH + gap;
         };
+
         drawSolarBlock('Solar A', d.solarA, solarAH);
         drawSolarBlock('Solar B', d.solarB, solarBH);
     }
 
     {
         const cfg = sheetBoxLayout.results;
-        const x = (cfg.x / 100) * canvasW, y = (cfg.y / 100) * canvasH;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 11.5) * exportScale);
         const lineH = Math.round(fSize * 1.38);
+
         ctx.save();
-        ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.font = `900 ${fSize}px 'Plus Jakarta Sans', 'Cairo', sans-serif`;
         ctx.fillStyle = '#15803d';
         ctx.fillText(`TOTAL: ${formatTotalWithUnit(d.total)}`, x + pad, y + pad);
@@ -791,23 +929,32 @@ async function renderHighResReadingSheetBlob(recordData) {
 
     {
         const cfg = sheetBoxLayout.notes;
-        const x = (cfg.x / 100) * canvasW, y = (cfg.y / 100) * canvasH;
+        const x = (cfg.x / 100) * canvasW;
+        const y = (cfg.y / 100) * canvasH;
         const fSize = Math.round((cfg.fontSize || 10.5) * exportScale);
         const noteBoxW = Math.round(canvasW * 0.42);
         const lineH = Math.round(fSize * 1.38);
+
         ctx.save();
-        ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
         ctx.font = `900 ${fSize}px 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
         ctx.fillText('الملاحظات:', x + noteBoxW - pad, y + pad);
+
         ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
         ctx.fillStyle = '#1e293b';
         const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 2);
-        lines.forEach((lineText, idx) => ctx.fillText(lineText, x + noteBoxW - pad, y + pad + (idx + 1) * lineH));
+        lines.forEach((lineText, idx) => {
+            ctx.fillText(lineText, x + noteBoxW - pad, y + pad + (idx + 1) * lineH);
+        });
         ctx.restore();
     }
 
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0));
+    return new Promise((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
+    });
 }
 
 async function shareReadingSheetViaWhatsApp() {
@@ -815,6 +962,7 @@ async function shareReadingSheetViaWhatsApp() {
         alert('⚠️ لا توجد صورة مثبتة لورقة القرائات.');
         return;
     }
+
     const btn = document.getElementById('share-whatsapp-sheet-btn');
     const label = document.getElementById('share-whatsapp-sheet-label');
     if (btn) btn.disabled = true;
@@ -823,18 +971,26 @@ async function shareReadingSheetViaWhatsApp() {
     try {
         const record = activeSheetRecordForExport || collectCurrentFormData();
         const blob = await renderHighResReadingSheetBlob(record);
+
         if (!blob) throw new Error('تعذر إنشاء ملف الصورة.');
+
         const safeDate = String(record.date || getActiveShiftDateKey()).replace(/[^0-9-]/g, '');
         const fileName = `قراءات_الرميلة_الشمالية_${safeDate}.png`;
         const imageFile = new File([blob], fileName, { type: 'image/png' });
-        const canShareFiles = typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [imageFile] }));
+
+        const canShareFiles = typeof navigator.share === 'function' &&
+            (!navigator.canShare || navigator.canShare({ files: [imageFile] }));
+
         if (canShareFiles) {
             await navigator.share({ files: [imageFile] });
         } else {
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url; link.download = fileName;
-            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
             setTimeout(() => URL.revokeObjectURL(url), 2000);
             window.open('https://wa.me/', '_blank', 'noopener,noreferrer');
         }
@@ -856,25 +1012,41 @@ function renderDashboardPinnedImageUI(imageUrl) {
     const removeBtn = document.getElementById('dashboard-remove-btn');
 
     if (currentPinnedHeaderImage) {
-        if (customImg) { customImg.src = currentPinnedHeaderImage; customImg.style.display = 'block'; }
+        if (customImg) {
+            customImg.src = currentPinnedHeaderImage;
+            customImg.style.display = 'block';
+        }
         if (defaultIcon) defaultIcon.style.display = 'none';
         if (uploadLabel) uploadLabel.textContent = 'تغيير الصورة';
         if (removeBtn) removeBtn.style.display = 'inline-flex';
     } else {
-        if (customImg) { customImg.src = ''; customImg.style.display = 'none'; }
+        if (customImg) {
+            customImg.src = '';
+            customImg.style.display = 'none';
+        }
         if (defaultIcon) defaultIcon.style.display = 'block';
         if (uploadLabel) uploadLabel.textContent = 'إضافة صورة';
         if (removeBtn) removeBtn.style.display = 'none';
     }
-    if (adminControls) adminControls.style.display = hasAdminPanelAccess(currentEmployee) ? 'flex' : 'none';
+
+    if (adminControls) {
+        adminControls.style.display = hasAdminPanelAccess(currentEmployee) ? 'flex' : 'none';
+    }
 }
 
 function attachHeaderBrandingListener() {
     if (unsubscribeHeaderBranding) return;
     unsubscribeHeaderBranding = db.collection("app_settings_gas").doc("header_branding")
         .onSnapshot((docSnap) => {
-            renderDashboardPinnedImageUI(docSnap.exists ? (docSnap.data().imageUrl || '') : '');
-        }, () => {});
+            if (docSnap.exists) {
+                const data = docSnap.data() || {};
+                renderDashboardPinnedImageUI(data.imageUrl || '');
+            } else {
+                renderDashboardPinnedImageUI('');
+            }
+        }, (err) => {
+            console.warn("Header branding listener note:", err.message);
+        });
 }
 
 function triggerDashboardImagePicker() {
@@ -883,17 +1055,25 @@ function triggerDashboardImagePicker() {
         return;
     }
     const fileInput = document.getElementById('dashboard-image-file-input');
-    if (fileInput) { fileInput.value = ''; fileInput.click(); }
+    if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+    }
 }
 
 async function handleDashboardImageUpload(event) {
-    if (!hasAdminPanelAccess(currentEmployee)) return;
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ إضافة أو تعديل الصورة المثبتة متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
     const file = event.target && event.target.files ? event.target.files[0] : null;
     if (!file) return;
+
     const uploadBtn = document.getElementById('dashboard-upload-btn');
     const uploadLabel = document.getElementById('dashboard-upload-btn-label');
     if (uploadBtn) uploadBtn.disabled = true;
     if (uploadLabel) uploadLabel.textContent = 'جاري التثبيت...';
+
     await ensureFirebaseSession();
 
     const reader = new FileReader();
@@ -903,12 +1083,21 @@ async function handleDashboardImageUpload(event) {
         img.onload = async function() {
             const canvas = document.createElement('canvas');
             const MAX_SIZE = 500;
-            let width = img.width, height = img.height;
-            if (width > height) { if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; } }
-            else { if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; } }
-            canvas.width = width; canvas.height = height;
-            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            let width = img.width;
+            let height = img.height;
+
+            if (width > height) {
+                if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; }
+            } else {
+                if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
             const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
             try {
                 await db.collection("app_settings_gas").doc("header_branding").set({
                     imageUrl: compressedDataUrl,
@@ -929,8 +1118,12 @@ async function handleDashboardImageUpload(event) {
 }
 
 async function removeDashboardPinnedImage() {
-    if (!hasAdminPanelAccess(currentEmployee)) return;
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ إزالة الصورة المثبتة متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
     if (!confirm('هل تريد إزالة الصورة المثبتة والعودة إلى الأيقونة الافتراضية لدى الجميع؟')) return;
+
     await ensureFirebaseSession();
     try {
         await db.collection("app_settings_gas").doc("header_branding").set({
@@ -977,19 +1170,26 @@ function isExemptFromGeoAndShiftLock() {
 function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
     const R = 6371000;
     const toRad = (deg) => (deg * Math.PI) / 180;
-    const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-    return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(R * c);
 }
 
 function handleGeoPositionSuccess(position) {
-    const distance = calculateDistanceMeters(position.coords.latitude, position.coords.longitude, WORKSITE_LAT, WORKSITE_LNG);
+    const userLat = position.coords.latitude;
+    const userLng = position.coords.longitude;
+    const distance = calculateDistanceMeters(userLat, userLng, WORKSITE_LAT, WORKSITE_LNG);
     lastMeasuredDistanceMeters = distance;
     geoStatusState = distance <= WORKSITE_RADIUS_METERS ? 'inside' : 'outside';
     applyDutyPermissionToTodayForm(getActiveShiftDateKey());
 }
 
-function handleGeoPositionError() {
+function handleGeoPositionError(err) {
     lastMeasuredDistanceMeters = null;
     geoStatusState = 'denied';
     applyDutyPermissionToTodayForm(getActiveShiftDateKey());
@@ -1006,11 +1206,26 @@ function startGeofenceTracking() {
         applyDutyPermissionToTodayForm(getActiveShiftDateKey());
         return;
     }
-    if (geoWatchId !== null) { navigator.geolocation.clearWatch(geoWatchId); geoWatchId = null; }
+
+    if (geoWatchId !== null) {
+        navigator.geolocation.clearWatch(geoWatchId);
+        geoWatchId = null;
+    }
+
     geoStatusState = 'checking';
     applyDutyPermissionToTodayForm(getActiveShiftDateKey());
-    navigator.geolocation.getCurrentPosition(handleGeoPositionSuccess, handleGeoPositionError, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
-    geoWatchId = navigator.geolocation.watchPosition(handleGeoPositionSuccess, handleGeoPositionError, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+
+    navigator.geolocation.getCurrentPosition(
+        handleGeoPositionSuccess,
+        handleGeoPositionError,
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+    );
+
+    geoWatchId = navigator.geolocation.watchPosition(
+        handleGeoPositionSuccess,
+        handleGeoPositionError,
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+    );
 }
 
 function requestUserGeolocation(showAlertOnFail = false) {
@@ -1024,33 +1239,47 @@ function requestUserGeolocation(showAlertOnFail = false) {
         handleGeoPositionSuccess,
         (err) => {
             handleGeoPositionError(err);
-            if (showAlertOnFail) alert('⚠️ تعذر تحديد موقعك. يرجى تفعيل خدمة الموقع (GPS).');
+            if (showAlertOnFail) {
+                alert('⚠️ تعذر تحديد موقعك. يرجى تفعيل خدمة الموقع (GPS) والسماح للمتصفح بالوصول إلى الموقع.');
+            }
         },
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
 }
 
 function formatLocalDateKey(dateObj) {
-    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
 }
+
 function getActiveShiftDateKey(referenceDate = new Date()) {
     const d = new Date(referenceDate.getTime());
-    if (d.getHours() * 60 + d.getMinutes() < 390) d.setDate(d.getDate() - 1);
+    const totalMinutes = d.getHours() * 60 + d.getMinutes();
+    if (totalMinutes < 390) {
+        d.setDate(d.getDate() - 1);
+    }
     return formatLocalDateKey(d);
 }
+
 function getPreviousShiftDateKey(currentShiftKey) {
-    const [y, m, d] = currentShiftKey.split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
+    const parts = currentShiftKey.split('-').map(Number);
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
     dt.setDate(dt.getDate() - 1);
     return formatLocalDateKey(dt);
 }
+
 function getDutyShiftNumberForDate(shiftDateKey) {
     const [y1, m1, d1] = SHIFT_ANCHOR_DATE_KEY.split('-').map(Number);
     const [y2, m2, d2] = shiftDateKey.split('-').map(Number);
-    const diffDays = Math.floor((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+    const utc1 = Date.UTC(y1, m1 - 1, d1);
+    const utc2 = Date.UTC(y2, m2 - 1, d2);
+    const diffDays = Math.floor((utc2 - utc1) / 86400000);
     return (((diffDays % 4) + 4) % 4) + 1;
 }
-function isUserAllowedToEnterReadings() {
+
+function isUserAllowedToEnterReadings(shiftDateKey) {
     if (!currentEmployee) return false;
     if (isExemptFromGeoAndShiftLock()) return true;
     return geoStatusState === 'inside';
@@ -1059,7 +1288,7 @@ function isUserAllowedToEnterReadings() {
 function applyDutyPermissionToTodayForm(shiftDateKey) {
     const exempt = isExemptFromGeoAndShiftLock();
     const isGov = isGovernorateStaff(currentEmployee);
-    const canEdit = isUserAllowedToEnterReadings();
+    const canEdit = isUserAllowedToEnterReadings(shiftDateKey);
 
     const appBody = document.getElementById('today-app-body');
     const banner = document.getElementById('rest-view-only-banner');
@@ -1091,33 +1320,39 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
         }
     }
 
-    if (appBody) appBody.classList.toggle('readonly-mode', !canEdit);
+    if (appBody) {
+        appBody.classList.toggle('readonly-mode', !canEdit);
+    }
     if (banner) {
         banner.classList.toggle('show', !canEdit);
         if (!canEdit && bannerText) {
             if (geoStatusState === 'outside') {
-                bannerText.textContent = `أنت خارج الرقعة الجغرافية لموقع العمل (المسافة الحالية: ${lastMeasuredDistanceMeters} متر، والحد المسموح: ${WORKSITE_RADIUS_METERS} متر).`;
+                bannerText.textContent = `أنت خارج الرقعة الجغرافية لموقع العمل (المسافة الحالية: ${lastMeasuredDistanceMeters} متر، والحد المسموح: ${WORKSITE_RADIUS_METERS} متر). لا يمكنك إدخال أو تعديل القراءات إلا من داخل الموقع.`;
                 if (retryBtn) retryBtn.style.display = 'inline-flex';
             } else if (geoStatusState === 'checking') {
                 bannerText.textContent = `جاري التحقق من وجودك داخل موقع العمل (ضمن نطاق ${WORKSITE_RADIUS_METERS} متر)...`;
                 if (retryBtn) retryBtn.style.display = 'none';
             } else {
-                bannerText.textContent = `يرجى تفعيل خدمة الموقع (GPS) للتحقق من وجودك داخل المحطة (نطاق ${WORKSITE_RADIUS_METERS} متر).`;
+                bannerText.textContent = `يرجى تفعيل خدمة الموقع (GPS) والسماح بالوصول للموقع للتحقق من وجودك داخل المحطة (نطاق ${WORKSITE_RADIUS_METERS} متر). حالياً وضع المشاهدة فقط متاح.`;
                 if (retryBtn) retryBtn.style.display = 'inline-flex';
             }
         }
     }
 
     hours.forEach((h, i) => {
-        ['grid', 'strat', 'flow'].forEach(prefix => {
-            const el = document.getElementById(`${prefix}_${i}`);
-            if (el) { el.disabled = !canEdit; el.readOnly = !canEdit; }
-        });
+        const g = document.getElementById(`grid_${i}`);
+        const s = document.getElementById(`strat_${i}`);
+        const f = document.getElementById(`flow_${i}`);
+        if (g) { g.disabled = !canEdit; g.readOnly = !canEdit; }
+        if (s) { s.disabled = !canEdit; s.readOnly = !canEdit; }
+        if (f) { f.disabled = !canEdit; f.readOnly = !canEdit; }
     });
+
     ['nationalLine', 'iranianLine', 'solarA_suc', 'solarA_dis', 'solarB_suc', 'solarB_dis', 'shiftNotes'].forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.disabled = !canEdit; el.readOnly = !canEdit; }
     });
+
     ['qutry_off', 'qutry_on', 'solarA_off', 'solarA_on', 'solarB_off', 'solarB_on'].forEach(id => {
         const btn = document.getElementById(id);
         if (btn) btn.disabled = !canEdit;
@@ -1126,24 +1361,31 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
 
 function hasAnyShiftEntry(data) {
     if (!data) return false;
-    return (
-        (Array.isArray(data.grids) && data.grids.some(v => v !== '' && v !== null && v !== undefined)) ||
-        (Array.isArray(data.strats) && data.strats.some(v => v !== '' && v !== null && v !== undefined)) ||
-        (Array.isArray(data.flows) && data.flows.some(v => v !== '' && v !== null && v !== undefined)) ||
-        Boolean((data.national && String(data.national).trim() !== '') || (data.iranian && String(data.iranian).trim() !== '')) ||
-        Boolean((data.solarA && (data.solarA.state === 'on' || data.solarA.suc || data.solarA.dis)) || (data.solarB && (data.solarB.state === 'on' || data.solarB.suc || data.solarB.dis))) ||
-        data.qutry === 'on' ||
-        Boolean(data.notes && String(data.notes).trim() !== '')
+    const hasGrids = Array.isArray(data.grids) && data.grids.some(v => v !== '' && v !== null && v !== undefined);
+    const hasStrats = Array.isArray(data.strats) && data.strats.some(v => v !== '' && v !== null && v !== undefined);
+    const hasFlows = Array.isArray(data.flows) && data.flows.some(v => v !== '' && v !== null && v !== undefined);
+    const hasLines = Boolean((data.national && String(data.national).trim() !== '') || (data.iranian && String(data.iranian).trim() !== ''));
+    const hasSolar = Boolean(
+        (data.solarA && (data.solarA.state === 'on' || data.solarA.suc || data.solarA.dis)) ||
+        (data.solarB && (data.solarB.state === 'on' || data.solarB.suc || data.solarB.dis))
     );
+    const hasQutry = data.qutry === 'on';
+    const hasNotes = Boolean(data.notes && String(data.notes).trim() !== '');
+    return hasGrids || hasStrats || hasFlows || hasLines || hasSolar || hasQutry || hasNotes;
 }
 
 async function upsertArchiveRecordByDate(recordData) {
     if (!recordData || !recordData.date) return;
     await ensureFirebaseSession();
-    const existingSnap = await db.collection("shift_archive_gas").where("date", "==", recordData.date).get();
+    const existingSnap = await db.collection("shift_archive_gas")
+        .where("date", "==", recordData.date)
+        .get();
+
     if (!existingSnap.empty) {
         const batch = db.batch();
-        existingSnap.forEach(doc => batch.set(doc.ref, recordData, { merge: true }));
+        existingSnap.forEach(doc => {
+            batch.set(doc.ref, recordData, { merge: true });
+        });
         await batch.commit();
     } else {
         await db.collection("shift_archive_gas").add(recordData);
@@ -1153,19 +1395,29 @@ async function upsertArchiveRecordByDate(recordData) {
 async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = null) {
     if (!shiftKeyToArchive) return;
     await ensureFirebaseSession();
+
     let shiftDocSnap = null;
-    try { shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get({ source: 'server' }); }
-    catch (e) { shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get(); }
+    try {
+        shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get({ source: 'server' });
+    } catch (e) {
+        shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get();
+    }
 
     let dataToArchive = null;
-    if (shiftDocSnap && shiftDocSnap.exists) dataToArchive = { ...shiftDocSnap.data(), date: shiftKeyToArchive };
-    else if (fallbackLocalData) dataToArchive = { ...fallbackLocalData, date: shiftKeyToArchive };
+    if (shiftDocSnap && shiftDocSnap.exists) {
+        dataToArchive = { ...shiftDocSnap.data(), date: shiftKeyToArchive };
+    } else if (fallbackLocalData) {
+        dataToArchive = { ...fallbackLocalData, date: shiftKeyToArchive };
+    }
 
     if (dataToArchive && hasAnyShiftEntry(dataToArchive)) {
         dataToArchive.archivedAt = new Date().toISOString();
-        if (!dataToArchive.recordedBy) dataToArchive.recordedBy = dataToArchive.updatedBy || (currentEmployee ? currentEmployee.name : 'تلقائي');
+        if (!dataToArchive.recordedBy) {
+            dataToArchive.recordedBy = dataToArchive.updatedBy || (currentEmployee ? currentEmployee.name : 'تلقائي');
+        }
         await upsertArchiveRecordByDate(dataToArchive);
     }
+
     await db.collection("active_shift_gas").doc(shiftKeyToArchive).delete().catch(() => {});
     safeLocalStorageRemove('shift_data_gas_' + shiftKeyToArchive);
 }
@@ -1173,7 +1425,9 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
 async function checkAndRunAutoArchiveAt630() {
     if (isAutoArchivingInProgress) return;
     const now = new Date();
-    if (now.getHours() * 60 + now.getMinutes() < 390) return;
+    const totalMinutes = now.getHours() * 60 + now.getMinutes();
+
+    if (totalMinutes < 390) return;
 
     const currentShiftKey = getActiveShiftDateKey(now);
     const lastAutoArchivedForKey = safeLocalStorageGet('last_auto_archived_shift_key');
@@ -1196,15 +1450,27 @@ async function checkAndRunAutoArchiveAt630() {
         isAutoArchivingInProgress = true;
         try {
             let localPrevData = null;
-            if (localPrevDataRaw) { try { localPrevData = JSON.parse(localPrevDataRaw); } catch (e) {} }
+            if (localPrevDataRaw) {
+                try { localPrevData = JSON.parse(localPrevDataRaw); } catch (e) {}
+            }
+
             await archiveShiftKeyDirectly(prevShiftKey, localPrevData);
             safeLocalStorageSet('last_auto_archived_shift_key', currentShiftKey);
+
             if (activeWatchedDateKey && activeWatchedDateKey !== currentShiftKey) {
-                if (unsubscribeLiveShift) { unsubscribeLiveShift(); unsubscribeLiveShift = null; }
+                if (unsubscribeLiveShift) {
+                    unsubscribeLiveShift();
+                    unsubscribeLiveShift = null;
+                }
                 activeWatchedDateKey = null;
             }
+
             const dateLabel = document.getElementById('current-shift-date-label');
-            if (dateLabel) dateLabel.textContent = `تاريخ الوردية النشطة: ${currentShiftKey} • الوجبة المناوبة: وجبة ${getDutyShiftNumberForDate(currentShiftKey)}`;
+            if (dateLabel) {
+                const dutyShift = getDutyShiftNumberForDate(currentShiftKey);
+                dateLabel.textContent = `تاريخ الوردية النشطة: ${currentShiftKey} • الوجبة المناوبة: وجبة ${dutyShift}`;
+            }
+
             const activeTodaySnap = await db.collection("active_shift_gas").doc(currentShiftKey).get().catch(() => null);
             if (activeTodaySnap && activeTodaySnap.exists) {
                 const freshData = activeTodaySnap.data();
@@ -1213,8 +1479,11 @@ async function checkAndRunAutoArchiveAt630() {
             } else {
                 resetFormInputsOnly(false);
             }
+
             applyDutyPermissionToTodayForm(currentShiftKey);
             attachLiveShiftListener(currentShiftKey);
+        } catch (err) {
+            console.warn("Auto archive error:", err.message);
         } finally {
             isAutoArchivingInProgress = false;
         }
@@ -1224,23 +1493,32 @@ async function checkAndRunAutoArchiveAt630() {
 function attachLiveShiftListener(dateKey) {
     if (!dateKey) return;
     if (unsubscribeLiveShift && activeWatchedDateKey === dateKey) return;
-    if (unsubscribeLiveShift) { unsubscribeLiveShift(); unsubscribeLiveShift = null; }
+
+    if (unsubscribeLiveShift) {
+        unsubscribeLiveShift();
+        unsubscribeLiveShift = null;
+    }
     activeWatchedDateKey = dateKey;
-    unsubscribeLiveShift = db.collection("active_shift_gas").doc(dateKey).onSnapshot((docSnapshot) => {
-        if (docSnapshot.exists) {
-            const remoteData = docSnapshot.data();
-            safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(remoteData));
-            applyShiftDataToUI(remoteData);
-        } else if (!isAutoArchivingInProgress) {
-            resetFormInputsOnly(false);
-        }
-    }, () => {});
+
+    unsubscribeLiveShift = db.collection("active_shift_gas").doc(dateKey)
+        .onSnapshot((docSnapshot) => {
+            if (docSnapshot.exists) {
+                const remoteData = docSnapshot.data();
+                safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(remoteData));
+                applyShiftDataToUI(remoteData);
+            } else if (!isAutoArchivingInProgress) {
+                resetFormInputsOnly(false);
+            }
+        }, (err) => {
+            console.warn("Live shift listener error:", err.message);
+        });
 }
 
 async function refreshTodayReadings() {
     await checkAndRunAutoArchiveAt630();
     const dateKey = getActiveShiftDateKey();
-    document.getElementById('current-shift-date-label').textContent = `تاريخ الوردية النشطة: ${dateKey} • الوجبة المناوبة: وجبة ${getDutyShiftNumberForDate(dateKey)}`;
+    const dutyShift = getDutyShiftNumberForDate(dateKey);
+    document.getElementById('current-shift-date-label').textContent = `تاريخ الوردية النشطة: ${dateKey} • الوجبة المناوبة: وجبة ${dutyShift}`;
     startGeofenceTracking();
     applyDutyPermissionToTodayForm(dateKey);
 
@@ -1252,8 +1530,11 @@ async function refreshTodayReadings() {
     try {
         await ensureFirebaseSession();
         let docSnap;
-        try { docSnap = await db.collection("active_shift_gas").doc(dateKey).get({ source: 'server' }); }
-        catch (e) { docSnap = await db.collection("active_shift_gas").doc(dateKey).get(); }
+        try {
+            docSnap = await db.collection("active_shift_gas").doc(dateKey).get({ source: 'server' });
+        } catch (serverErr) {
+            docSnap = await db.collection("active_shift_gas").doc(dateKey).get();
+        }
 
         if (docSnap && docSnap.exists) {
             const latestData = docSnap.data();
@@ -1261,13 +1542,21 @@ async function refreshTodayReadings() {
             applyShiftDataToUI(latestData, true);
         } else {
             const cached = safeLocalStorageGet('shift_data_gas_' + dateKey);
-            if (cached) applyShiftDataToUI(JSON.parse(cached), true);
-            else resetFormInputsOnly(false);
+            if (cached) {
+                applyShiftDataToUI(JSON.parse(cached), true);
+            } else {
+                resetFormInputsOnly(false);
+            }
         }
+
         if (unsubscribeLiveShift && activeWatchedDateKey === dateKey) {
-            unsubscribeLiveShift(); unsubscribeLiveShift = null; activeWatchedDateKey = null;
+            unsubscribeLiveShift();
+            unsubscribeLiveShift = null;
+            activeWatchedDateKey = null;
         }
         attachLiveShiftListener(dateKey);
+    } catch (err) {
+        console.warn("Refresh today error:", err.message);
     } finally {
         if (icon) icon.classList.remove('fa-spin');
         if (btn) btn.disabled = false;
@@ -1276,16 +1565,24 @@ async function refreshTodayReadings() {
 
 async function verifyEmployeeSessionFromDB(empObj) {
     if (!empObj) return null;
-    if (isFounderUser(empObj)) return empObj;
+    if (isFounderUser(empObj)) {
+        return empObj;
+    }
     if (!empObj.id) return null;
+
     await ensureFirebaseSession();
     try {
         const docSnap = await db.collection("employees_gas").doc(empObj.id).get();
-        if (!docSnap.exists) return { invalid: true, reason: "deleted" };
+        if (!docSnap.exists) {
+            return { invalid: true, reason: "deleted" };
+        }
         const latestData = docSnap.data();
-        if (latestData.status !== "approved") return { invalid: true, reason: latestData.status || "not_approved" };
+        if (latestData.status !== "approved") {
+            return { invalid: true, reason: latestData.status || "not_approved" };
+        }
         return { id: docSnap.id, shiftGroup: Number(latestData.shiftGroup || 1), ...latestData };
     } catch (e) {
+        console.warn("Verify session error:", e.message);
         return empObj;
     }
 }
@@ -1298,18 +1595,29 @@ window.onload = async function() {
     buildBackfillRowsOnce();
     await checkAndRunAutoArchiveAt630();
     attachLiveShiftListener(getActiveShiftDateKey());
-    setInterval(() => checkAndRunAutoArchiveAt630(), 15000);
 
-    const savedUser = safeLocalStorageGet('active_employee_session_gas');
+    setInterval(() => {
+        checkAndRunAutoArchiveAt630();
+    }, 15000);
+
+    let savedUser = safeLocalStorageGet('active_employee_session_gas');
     if (savedUser) {
-        const checked = await verifyEmployeeSessionFromDB(JSON.parse(savedUser));
+        let parsedUser = JSON.parse(savedUser);
+        const checked = await verifyEmployeeSessionFromDB(parsedUser);
+
         if (!checked || checked.invalid) {
             safeLocalStorageRemove('active_employee_session_gas');
             currentEmployee = null;
             renderDashboardPinnedImageUI(currentPinnedHeaderImage);
             switchTab('login-section');
+            if (checked && checked.reason === "deleted") {
+                alert("⚠️ تم حذف حسابك ولا يمكنك الدخول.");
+            } else if (checked && checked.invalid) {
+                alert("⚠️ تم إيقاف تفعيل حسابك أو إرجاعه إلى قائمة الانتظار.");
+            }
             return;
         }
+
         currentEmployee = checked;
         safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
         checkUserRoleAndRedirect();
@@ -1325,6 +1633,7 @@ async function checkUserRoleAndRedirect() {
         switchTab('login-section');
         return;
     }
+
     const checked = await verifyEmployeeSessionFromDB(currentEmployee);
     if (!checked || checked.invalid) {
         safeLocalStorageRemove('active_employee_session_gas');
@@ -1345,13 +1654,20 @@ async function checkUserRoleAndRedirect() {
     const readingSheetTile = document.getElementById('reading-sheet-menu-tile');
     const archiveAdminToolbar = document.getElementById('archive-admin-toolbar');
 
-    if (founderTile) founderTile.style.display = canAccessAdmin ? "flex" : "none";
-    if (readingSheetTile) readingSheetTile.style.display = canAccessAdmin ? "flex" : "none";
-    if (archiveAdminToolbar) archiveAdminToolbar.style.display = canAccessAdmin ? "block" : "none";
+    if (founderTile) {
+        founderTile.style.display = canAccessAdmin ? "flex" : "none";
+    }
+    if (readingSheetTile) {
+        readingSheetTile.style.display = canAccessAdmin ? "flex" : "none";
+    }
+    if (archiveAdminToolbar) {
+        archiveAdminToolbar.style.display = canAccessAdmin ? "block" : "none";
+    }
 
     if (canAccessAdmin) {
         db.collection("employees_gas").get().then(snap => {
-            let totalApproved = 0, pendingCount = 0;
+            let totalApproved = 0;
+            let pendingCount = 0;
             snap.forEach(doc => {
                 const data = doc.data();
                 if (!isFounderUser(data)) {
@@ -1362,7 +1678,7 @@ async function checkUserRoleAndRedirect() {
             document.getElementById('pending-badge-text').textContent = pendingCount > 0
                 ? `(${pendingCount}) طلبات جديدة بانتظار المراجعة | الموظفون المعتمدون: (${totalApproved})`
                 : `الموظفون المعتمدون: (${totalApproved}) • لا توجد طلبات معلقة`;
-        }).catch(() => {});
+        }).catch(err => console.warn("Admin count warning:", err.message));
     }
     switchTab('dashboard-section');
 }
@@ -1371,55 +1687,107 @@ async function handleLogin(e) {
     e.preventDefault();
     const identifier = document.getElementById('login-identifier').value.trim();
     const pass = document.getElementById('login-pass').value.trim();
-    if (!identifier || !pass) { alert('⚠️ يرجى إدخال البيانات وكلمة المرور.'); return; }
-    await ensureFirebaseSession();
 
-    if (identifier.toLowerCase() === FOUNDER_EMAIL.toLowerCase()) {
-        try {
-            const res = await auth.signInWithEmailAndPassword(identifier, pass);
-            currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: res.user.email || FOUNDER_EMAIL, isFounder: true };
-        } catch (authErr) {
-            if (authErr && (authErr.code === 'auth/wrong-password' || authErr.code === 'auth/invalid-credential')) {
-                alert('❌ كلمة المرور الخاصة بحساب المؤسس غير صحيحة.');
-                return;
-            }
-            currentEmployee = { name: "المهندس مصطفى قيس قاسم", email: FOUNDER_EMAIL, isFounder: true };
-        }
-        safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
-        await checkUserRoleAndRedirect();
+    if (!identifier || !pass) {
+        alert('⚠️ يرجى إدخال البيانات وكلمة المرور.');
         return;
     }
 
-    db.collection("employees_gas").get().then(snapshot => {
-        let foundEmp = null;
-        snapshot.forEach(doc => {
-            const d = doc.data();
-            if (d.phone === identifier && d.password === pass) foundEmp = { id: doc.id, shiftGroup: Number(d.shiftGroup || 1), ...d };
+    await ensureFirebaseSession();
+
+    const isFounderEmail = identifier.toLowerCase() === FOUNDER_EMAIL.toLowerCase();
+    if (isFounderEmail || identifier.includes("@")) {
+        if (isFounderEmail) {
+            try {
+                const res = await auth.signInWithEmailAndPassword(identifier, pass);
+                currentEmployee = {
+                    name: "المهندس مصطفى قيس قاسم",
+                    email: res.user.email || FOUNDER_EMAIL,
+                    isFounder: true
+                };
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+                await checkUserRoleAndRedirect();
+            } catch (authErr) {
+                if (authErr && (authErr.code === 'auth/wrong-password' || authErr.code === 'auth/invalid-credential')) {
+                    alert('❌ كلمة المرور الخاصة بحساب المؤسس غير صحيحة.');
+                    return;
+                }
+                await ensureFirebaseSession();
+                currentEmployee = {
+                    name: "المهندس مصطفى قيس قاسم",
+                    email: FOUNDER_EMAIL,
+                    isFounder: true
+                };
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+                await checkUserRoleAndRedirect();
+            }
+            return;
+        }
+    }
+
+    db.collection("employees_gas").get()
+        .then(snapshot => {
+            let foundEmp = null;
+            snapshot.forEach(doc => {
+                const d = doc.data();
+                if (d.phone === identifier && d.password === pass) {
+                    foundEmp = { id: doc.id, shiftGroup: Number(d.shiftGroup || 1), ...d };
+                }
+            });
+
+            if (!foundEmp) {
+                safeLocalStorageRemove('active_employee_session_gas');
+                currentEmployee = null;
+                alert('❌ خطأ: رقم الهاتف أو كلمة المرور غير صحيحة أو تم حذف الحساب.');
+                return;
+            }
+
+            if (foundEmp.status === 'pending') {
+                safeLocalStorageRemove('active_employee_session_gas');
+                currentEmployee = null;
+                alert('⏳ طلب حسابك قيد المراجعة أو تم إيقاف قبوله وبانتظار الموافقة.');
+                return;
+            }
+            if (foundEmp.status === 'rejected') {
+                safeLocalStorageRemove('active_employee_session_gas');
+                currentEmployee = null;
+                alert('❌ عذراً، تم رفض طلب انضمامك.');
+                return;
+            }
+
+            currentEmployee = foundEmp;
+            safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+            checkUserRoleAndRedirect();
+        })
+        .catch(err => {
+            alert('خطأ في الاتصال: ' + err.message);
         });
-        if (!foundEmp) { alert('❌ خطأ: رقم الهاتف أو كلمة المرور غير صحيحة.'); return; }
-        if (foundEmp.status === 'pending') { alert('⏳ طلب حسابك قيد المراجعة.'); return; }
-        if (foundEmp.status === 'rejected') { alert('❌ عذراً، تم رفض طلب انضمامك.'); return; }
-        currentEmployee = foundEmp;
-        safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
-        checkUserRoleAndRedirect();
-    }).catch(err => alert('خطأ في الاتصال: ' + err.message));
 }
 
 async function handleRegister(e) {
     e.preventDefault();
     const name = document.getElementById('reg-name').value.trim();
     const title = document.getElementById('reg-title').value.trim();
+    const shiftGroup = 1;
     const phone = document.getElementById('reg-phone').value.trim();
     const pass = document.getElementById('reg-pass').value.trim();
     const fileInput = document.getElementById('reg-id-image');
     const submitBtn = document.getElementById('reg-submit-btn');
 
-    if (name.split(' ').length < 3) { alert('⚠️ يرجى إدخال الاسم الكامل بدقة.'); return; }
+    if (name.split(' ').length < 3) {
+        alert('⚠️ يرجى إدخال الاسم الكامل بدقة.');
+        return;
+    }
+
     const file = fileInput.files[0];
-    if (!file) { alert('⚠️ يرجى إرفاق صورة الهوية!'); return; }
+    if (!file) {
+        alert('⚠️ يرجى إرفاق صورة الهوية!');
+        return;
+    }
 
     submitBtn.disabled = true;
     submitBtn.textContent = '⏳ جاري إرسال الطلب...';
+
     await ensureFirebaseSession();
 
     const reader = new FileReader();
@@ -1428,26 +1796,50 @@ async function handleRegister(e) {
         img.src = event.target.result;
         img.onload = function() {
             const canvas = document.createElement('canvas');
-            const MAX_WIDTH = 700, MAX_HEIGHT = 700;
-            let width = img.width, height = img.height;
-            if (width > height) { if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; } }
-            else { if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; } }
-            canvas.width = width; canvas.height = height;
-            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            const MAX_WIDTH = 700;
+            const MAX_HEIGHT = 700;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > height) {
+                if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
+            } else {
+                if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
             const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.65);
 
-            db.collection("employees_gas").add({
-                name, title, shiftGroup: 1, staffCategory: 'shift', isGovernorateStaff: false,
-                phone, password: pass, idImage: compressedDataUrl, responsibility: '',
-                status: 'pending', createdAt: new Date().toISOString()
-            }).then(() => {
-                document.getElementById('register-form-box').style.display = 'none';
-                document.getElementById('register-success-box').style.display = 'flex';
-                submitBtn.disabled = false; submitBtn.textContent = 'إرسال طلب الانضمام';
-            }).catch(err => {
-                alert('❌ خطأ في إرسال الطلب: ' + err.message);
-                submitBtn.disabled = false; submitBtn.textContent = 'إرسال طلب الانضمام';
-            });
+            const newEmployee = {
+                name: name,
+                title: title,
+                shiftGroup: shiftGroup,
+                staffCategory: 'shift',
+                isGovernorateStaff: false,
+                phone: phone,
+                password: pass,
+                idImage: compressedDataUrl,
+                responsibility: '',
+                status: 'pending',
+                createdAt: new Date().toISOString()
+            };
+
+            db.collection("employees_gas").add(newEmployee)
+                .then(() => {
+                    document.getElementById('register-form-box').style.display = 'none';
+                    document.getElementById('register-success-box').style.display = 'flex';
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'إرسال طلب الانضمام';
+                })
+                .catch(err => {
+                    alert('❌ خطأ في إرسال الطلب: ' + err.message);
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'إرسال طلب الانضمام';
+                });
         };
     };
     reader.readAsDataURL(file);
@@ -1460,7 +1852,10 @@ function resetRegisterForm() {
 }
 
 function logout() {
-    if (geoWatchId !== null && navigator.geolocation) { navigator.geolocation.clearWatch(geoWatchId); geoWatchId = null; }
+    if (geoWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchId);
+        geoWatchId = null;
+    }
     safeLocalStorageRemove('active_employee_session_gas');
     currentEmployee = null;
     renderDashboardPinnedImageUI(currentPinnedHeaderImage);
@@ -1478,10 +1873,6 @@ function switchTab(id) {
     closeEmployeeActionMenu();
     document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
     document.getElementById(id).classList.add('active');
-}
-
-function escapeJsString(str) {
-    return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 function openEmployeeActionMenu(event, empId) {
@@ -1556,12 +1947,19 @@ function closeEmployeeActionMenu() {
     if (sheet) sheet.classList.remove('open');
 }
 
+function escapeJsString(str) {
+    return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 function selectFounderTab(tabKey, btnEl = null) {
     activeFounderTab = tabKey;
     closeEmployeeActionMenu();
     document.querySelectorAll('.founder-tab-btn').forEach(btn => btn.classList.remove('active'));
     const activeBtn = btnEl || document.getElementById(`ftab-${tabKey}`);
-    if (activeBtn) { activeBtn.classList.add('active'); activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
+    if (activeBtn) {
+        activeBtn.classList.add('active');
+        activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
     updateFounderTabHeaderMeta();
     renderFounderEmployeesByActiveTab();
 }
@@ -1570,15 +1968,38 @@ function updateFounderTabHeaderMeta() {
     const titleEl = document.getElementById('founder-active-tab-title');
     const descEl = document.getElementById('founder-active-tab-desc');
     if (!titleEl || !descEl) return;
+
     const metaMap = {
-        'pending': { title: 'طلبات الموظفين الجديدة', desc: 'الطلبات الواردة بانتظار الموافقة.' },
-        'all': { title: 'جميع الموظفين المعتمدين', desc: 'كافة حسابات الموظفين المقبولين.' },
-        'shift-1': { title: 'موظفو الوجبة الأولى (وجبة 1)', desc: 'الموظفون الموزعون على الوجبة 1.' },
-        'shift-2': { title: 'موظفو الوجبة الثانية (وجبة 2)', desc: 'الموظفون الموزعون على الوجبة 2.' },
-        'shift-3': { title: 'موظفو الوجبة الثالثة (وجبة 3)', desc: 'الموظفون الموزعون على الوجبة 3.' },
-        'shift-4': { title: 'موظفو الوجبة الرابعة (وجبة 4)', desc: 'الموظفون الموزعون على الوجبة 4.' },
-        'gov-staff': { title: 'كادر المحافظات', desc: 'الموظفون ضمن كادر المحافظات.' }
+        'pending': {
+            title: 'طلبات الموظفين الجديدة',
+            desc: 'الطلبات الواردة بانتظار الموافقة؛ عند الضغط على (موافق) ينتقل الموظف تلقائياً إلى جميع الموظفين ويفرغ الحقل من الطلب المقبول.'
+        },
+        'all': {
+            title: 'جميع الموظفين المعتمدين',
+            desc: 'كافة حسابات الموظفين المقبولين؛ يمكنك نقل أي موظف إلى وجبة معينة أو إلى كادر المحافظات أو إسناد/إزالة المسؤوليات.'
+        },
+        'shift-1': {
+            title: 'موظفو الوجبة الأولى (وجبة 1)',
+            desc: 'الموظفون الموزعون على الوجبة 1؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+        },
+        'shift-2': {
+            title: 'موظفو الوجبة الثانية (وجبة 2)',
+            desc: 'الموظفون الموزعون على الوجبة 2؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+        },
+        'shift-3': {
+            title: 'موظفو الوجبة الثالثة (وجبة 3)',
+            desc: 'الموظفون الموزعون على الوجبة 3؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+        },
+        'shift-4': {
+            title: 'موظفو الوجبة الرابعة (وجبة 4)',
+            desc: 'الموظفون الموزعون على الوجبة 4؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+        },
+        'gov-staff': {
+            title: 'كادر المحافظات',
+            desc: 'الموظفون ضمن كادر المحافظات؛ يُسمح لهم بإضافة أو تعديل القراءات فقط عندما يكونون داخل نطاق موقع العمل (800 متر).'
+        }
     };
+
     const info = metaMap[activeFounderTab] || metaMap['pending'];
     titleEl.textContent = info.title;
     descEl.textContent = info.desc;
@@ -1588,42 +2009,68 @@ function updateFounderTabCounts() {
     const pendingList = founderEmployeesCache.filter(u => u.status === 'pending');
     const approvedList = founderEmployeesCache.filter(u => u.status === 'approved');
     const govList = approvedList.filter(u => isGovernorateStaff(u));
+
     const cPending = document.getElementById('count-pending');
     const cAll = document.getElementById('count-all');
     const cGov = document.getElementById('count-gov-staff');
     if (cPending) cPending.textContent = pendingList.length;
     if (cAll) cAll.textContent = approvedList.length;
     if (cGov) cGov.textContent = govList.length;
+
     [1, 2, 3, 4].forEach(num => {
         const cShift = document.getElementById(`count-shift-${num}`);
-        if (cShift) cShift.textContent = approvedList.filter(u => !isGovernorateStaff(u) && Number(u.shiftGroup || 1) === num).length;
+        if (cShift) {
+            cShift.textContent = approvedList.filter(u => !isGovernorateStaff(u) && Number(u.shiftGroup || 1) === num).length;
+        }
     });
 }
 
 function renderFounderEmployeesByActiveTab() {
     const container = document.getElementById('founder-users-container');
     if (!container) return;
+
     updateFounderTabCounts();
     updateFounderTabHeaderMeta();
 
     const approvedList = founderEmployeesCache.filter(u => u.status === 'approved');
     let filteredUsers = [];
-    if (activeFounderTab === 'pending') filteredUsers = founderEmployeesCache.filter(u => u.status === 'pending');
-    else if (activeFounderTab === 'all') filteredUsers = approvedList;
-    else if (activeFounderTab === 'gov-staff') filteredUsers = approvedList.filter(u => isGovernorateStaff(u));
-    else if (activeFounderTab.startsWith('shift-')) {
+
+    if (activeFounderTab === 'pending') {
+        filteredUsers = founderEmployeesCache.filter(u => u.status === 'pending');
+    } else if (activeFounderTab === 'all') {
+        filteredUsers = approvedList;
+    } else if (activeFounderTab === 'gov-staff') {
+        filteredUsers = approvedList.filter(u => isGovernorateStaff(u));
+    } else if (activeFounderTab.startsWith('shift-')) {
         const targetShift = Number(activeFounderTab.replace('shift-', ''));
         filteredUsers = approvedList.filter(u => !isGovernorateStaff(u) && Number(u.shiftGroup || 1) === targetShift);
     }
 
     if (filteredUsers.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding: 34px 16px; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:16px; color:#64748b; font-size:13px; font-weight:700;">لا توجد سجلات في هذا الحقل.</div>`;
+        const emptyMessages = {
+            'pending': 'حقل طلبات الموظفين فارغ حالياً — لا توجد طلبات جديدة بانتظار الموافقة.',
+            'all': 'لا يوجد موظفون معتمدون في قائمة جميع الموظفين حتى الآن.',
+            'shift-1': 'لا يوجد موظفون مسجلون في الوجبة 1 حالياً.',
+            'shift-2': 'لا يوجد موظفون مسجلون في الوجبة 2 حالياً.',
+            'shift-3': 'لا يوجد موظفون مسجلون في الوجبة 3 حالياً.',
+            'shift-4': 'لا يوجد موظفون مسجلون في الوجبة 4 حالياً.',
+            'gov-staff': 'لا يوجد موظفون ضمن كادر المحافظات حالياً.'
+        };
+        container.innerHTML = `
+            <div style="text-align:center; padding: 34px 16px; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:16px; color:#64748b; font-size:13px; font-weight:700; font-family:'Cairo',sans-serif;">
+                <i class="fa-solid fa-folder-open" style="font-size:28px; color:#94a3b8; display:block; margin-bottom:10px;"></i>
+                ${emptyMessages[activeFounderTab] || 'لا توجد سجلات في هذا الحقل.'}
+            </div>
+        `;
         return;
     }
 
     container.innerHTML = '';
     filteredUsers.forEach((u) => {
-        const isPending = u.status === 'pending', isApproved = u.status === 'approved', isGov = isGovernorateStaff(u);
+        const isPending = u.status === 'pending';
+        const isApproved = u.status === 'approved';
+        const isGov = isGovernorateStaff(u);
+
         const statusColor = isApproved ? '#15803d' : (isPending ? '#d97706' : '#dc2626');
         const statusLabel = isApproved ? 'مقبول ومفعل' : (isPending ? 'طلب جديد بانتظار القرار' : 'مرفوض');
         const borderColor = isGov ? '#7e22ce' : (isApproved ? '#22c55e' : (isPending ? '#f59e0b' : '#ef4444'));
@@ -1635,7 +2082,10 @@ function renderFounderEmployeesByActiveTab() {
                     <div>
                         <h4><i class="fa-solid fa-user-tie" style="color:${borderColor}; margin-left:6px;"></i> ${u.name}</h4>
                         <div>
-                            ${isGov ? `<span class="gov-tag"><i class="fa-solid fa-map-location-dot"></i> كادر المحافظات</span>` : `<span class="shift-tag"><i class="fa-solid fa-clock"></i> وجبة ${shiftNum}</span>`}
+                            ${isGov
+                                ? `<span class="gov-tag"><i class="fa-solid fa-map-location-dot"></i> كادر المحافظات</span>`
+                                : `<span class="shift-tag"><i class="fa-solid fa-clock"></i> وجبة ${shiftNum}</span>`
+                            }
                             ${u.responsibility ? `<span class="role-badge"><i class="fa-solid fa-award"></i> ${u.responsibility}</span>` : ''}
                         </div>
                     </div>
@@ -1656,14 +2106,21 @@ function renderFounderEmployeesByActiveTab() {
 async function refreshFounderData() {
     const container = document.getElementById('founder-users-container');
     container.innerHTML = '<p style="text-align: center; color: #64748b; font-size: 13px;">جاري جلب طلبات وحسابات الموظفين...</p>';
+
     await ensureFirebaseSession();
+
     try {
         const snapshot = await db.collection("employees_gas").get();
         founderEmployeesCache = [];
+
         snapshot.forEach(doc => {
             const u = doc.data();
-            if (!isFounderUser(u)) founderEmployeesCache.push({ id: doc.id, shiftGroup: Number(u.shiftGroup || 1), ...u });
+            if (isFounderUser(u)) {
+                return;
+            }
+            founderEmployeesCache.push({ id: doc.id, shiftGroup: Number(u.shiftGroup || 1), ...u });
         });
+
         renderFounderEmployeesByActiveTab();
     } catch (err) {
         container.innerHTML = `<p style="text-align: center; color: #ef4444;">خطأ في جلب السجلات: ${err.message}</p>`;
@@ -1671,7 +2128,10 @@ async function refreshFounderData() {
 }
 
 async function openFounderPanel() {
-    if (!hasAdminPanelAccess(currentEmployee)) { alert('⚠️ هذه اللوحة متاحة فقط للمؤسس ومسؤول شعبة GTU.'); return; }
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ هذه اللوحة متاحة فقط للمؤسس ومسؤول شعبة GTU.');
+        return;
+    }
     applyAdminLabelsForCurrentUser();
     switchTab('founder-panel-section');
     selectFounderTab(activeFounderTab || 'pending');
@@ -1682,67 +2142,121 @@ function openShiftGroupModal(empId) {
     closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
+
     selectedEmployeeForShift = emp;
-    const isGov = isGovernorateStaff(emp), currentShift = Number(emp.shiftGroup || 1);
-    document.getElementById('shift-emp-subtitle').textContent = isGov ? `الموظف: ${emp.name} (كادر المحافظات)` : `الموظف: ${emp.name} (وجبة ${currentShift})`;
-    [1, 2, 3, 4].forEach(num => { const btn = document.getElementById(`shift-opt-${num}`); if (btn) btn.classList.toggle('selected', !isGov && currentShift === num); });
+    const isGov = isGovernorateStaff(emp);
+    const currentShift = Number(emp.shiftGroup || 1);
+    document.getElementById('shift-emp-subtitle').textContent = isGov
+        ? `الموظف: ${emp.name} (الحالة الحالية: كادر المحافظات)`
+        : `الموظف: ${emp.name} (الوجبة الحالية: وجبة ${currentShift})`;
+
+    [1, 2, 3, 4].forEach(num => {
+        const btn = document.getElementById(`shift-opt-${num}`);
+        if (btn) btn.classList.toggle('selected', !isGov && currentShift === num);
+    });
     const govBtn = document.getElementById('shift-opt-gov');
     if (govBtn) govBtn.classList.toggle('selected', isGov);
+
     document.getElementById('shiftGroupModal').style.display = 'flex';
 }
-function closeShiftGroupModal() { selectedEmployeeForShift = null; document.getElementById('shiftGroupModal').style.display = 'none'; }
+
+function closeShiftGroupModal() {
+    selectedEmployeeForShift = null;
+    document.getElementById('shiftGroupModal').style.display = 'none';
+}
 
 async function assignEmployeeShiftGroup(shiftNum) {
     if (!selectedEmployeeForShift) return;
-    const emp = selectedEmployeeForShift, targetShift = Number(shiftNum);
+    const emp = selectedEmployeeForShift;
+    const targetShift = Number(shiftNum);
+
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(emp.id).update({ shiftGroup: targetShift, staffCategory: 'shift', isGovernorateStaff: false }).then(() => {
-        emp.shiftGroup = targetShift; emp.staffCategory = 'shift'; emp.isGovernorateStaff = false;
-        closeShiftGroupModal(); renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ في حفظ الوجبة: ' + err.message));
+    db.collection("employees_gas").doc(emp.id).update({
+        shiftGroup: targetShift,
+        staffCategory: 'shift',
+        isGovernorateStaff: false
+    })
+        .then(() => {
+            emp.shiftGroup = targetShift;
+            emp.staffCategory = 'shift';
+            emp.isGovernorateStaff = false;
+            closeShiftGroupModal();
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في حفظ الوجبة: ' + err.message));
 }
 
 async function assignEmployeeToGovernorateStaff() {
     if (!selectedEmployeeForShift) return;
     const emp = selectedEmployeeForShift;
+
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(emp.id).update({ staffCategory: 'governorate', isGovernorateStaff: true }).then(() => {
-        emp.staffCategory = 'governorate'; emp.isGovernorateStaff = true;
-        closeShiftGroupModal(); renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ في النقل: ' + err.message));
+    db.collection("employees_gas").doc(emp.id).update({
+        staffCategory: 'governorate',
+        isGovernorateStaff: true
+    })
+        .then(() => {
+            emp.staffCategory = 'governorate';
+            emp.isGovernorateStaff = true;
+            closeShiftGroupModal();
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في النقل إلى كادر المحافظات: ' + err.message));
 }
 
 async function quickMoveToGovernorateStaff(empId) {
     closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
+
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(emp.id).update({ staffCategory: 'governorate', isGovernorateStaff: true }).then(() => {
-        emp.staffCategory = 'governorate'; emp.isGovernorateStaff = true;
-        renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ في النقل: ' + err.message));
+    db.collection("employees_gas").doc(emp.id).update({
+        staffCategory: 'governorate',
+        isGovernorateStaff: true
+    })
+        .then(() => {
+            emp.staffCategory = 'governorate';
+            emp.isGovernorateStaff = true;
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في النقل إلى كادر المحافظات: ' + err.message));
 }
 
 function openResponsibilityModal(empId) {
     closeEmployeeActionMenu();
     const emp = founderEmployeesCache.find(e => e.id === empId);
     if (!emp) return;
+
     selectedEmployeeForRole = emp;
-    document.getElementById('resp-emp-subtitle').textContent = `الموظف: ${emp.name}${emp.responsibility ? ` (${emp.responsibility})` : ''}`;
+    document.getElementById('resp-emp-subtitle').textContent = `الموظف: ${emp.name}${emp.responsibility ? ` (المسؤولية الحالية: ${emp.responsibility})` : ''}`;
+
     const existingGtuHead = founderEmployeesCache.find(e => e.id !== emp.id && e.responsibility === GTU_HEAD_ROLE);
     const noteEl = document.getElementById('resp-current-holder-note');
     if (existingGtuHead) {
         noteEl.style.display = 'block';
-        noteEl.innerHTML = `رتبة (${GTU_HEAD_ROLE}) مسندة حالياً إلى: <strong>${existingGtuHead.name}</strong>.`;
-    } else { noteEl.style.display = 'none'; noteEl.innerHTML = ''; }
+        noteEl.innerHTML = `<i class="fa-solid fa-circle-info"></i> رتبة (${GTU_HEAD_ROLE}) مسندة حالياً إلى: <strong>${existingGtuHead.name}</strong>. إسنادها لموظف آخر ينقل الرتبة إليه ويزيلها عن المسؤول الحالي.`;
+    } else {
+        noteEl.style.display = 'none';
+        noteEl.innerHTML = '';
+    }
+
     RESPONSIBILITY_ROLES.forEach((role, idx) => {
         const btn = document.getElementById(`role-opt-${idx + 1}`);
-        if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.classList.toggle('selected', emp.responsibility === role); }
+        if (btn) {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+            btn.classList.toggle('selected', emp.responsibility === role);
+        }
     });
+
     document.getElementById('clear-role-btn').style.display = emp.responsibility ? 'flex' : 'none';
     document.getElementById('responsibilityModal').style.display = 'flex';
 }
-function closeResponsibilityModal() { selectedEmployeeForRole = null; document.getElementById('responsibilityModal').style.display = 'none'; }
+
+function closeResponsibilityModal() {
+    selectedEmployeeForRole = null;
+    document.getElementById('responsibilityModal').style.display = 'none';
+}
 
 async function assignEmployeeRole(newRole) {
     if (!selectedEmployeeForRole) return;
@@ -1751,78 +2265,124 @@ async function assignEmployeeRole(newRole) {
 
     if (newRole === GTU_HEAD_ROLE) {
         const existingGtuHead = founderEmployeesCache.find(e => e.id !== emp.id && e.responsibility === GTU_HEAD_ROLE);
+
         if (existingGtuHead && isCurrentUserGtuHead) {
-            if (!confirm(`تبديل رتبة (${GTU_HEAD_ROLE}) إلى (${emp.name}) بدلاً من (${existingGtuHead.name})؟`)) return;
-            if (!confirm(`تأكيد 1 من 2: نقل رتبة (${GTU_HEAD_ROLE}) إلى (${emp.name})؟`)) return;
-            if (!confirm(`تأكيد 2 من 2: نقل رتبة (${GTU_HEAD_ROLE}) إلى (${emp.name})؟`)) return;
-            if (!confirm(`⚠️ لا يمكن التراجع بعد النقل النهائي. هل توافق؟`)) return;
+            const proceedSwap = confirm(
+                `سوف تقوم بتبديل بإعطاء رتبة (${GTU_HEAD_ROLE}) إلى الموظف (${emp.name}) بدلاً من (${existingGtuHead.name}).\nهل تريد المتابعة؟`
+            );
+            if (!proceedSwap) return;
+
+            const firstConfirm = confirm(
+                `هل أنت متأكد من إعطاء صلاحية مسؤول شعبة (${GTU_HEAD_ROLE}) إلى (${emp.name})؟ (تأكيد 1 من 2)`
+            );
+            if (!firstConfirm) return;
+
+            const secondConfirm = confirm(
+                `هل أنت متأكد من إعطاء صلاحية مسؤول شعبة (${GTU_HEAD_ROLE}) إلى (${emp.name})؟ (تأكيد 2 من 2)`
+            );
+            if (!secondConfirm) return;
+
+            const finalIrreversibleConfirm = confirm(
+                `⚠️ سوف تقوم بنقل رتبة (${GTU_HEAD_ROLE}) إلى (${emp.name}) ولا يمكن التراجع بعد ذلك.\nهل توافق على النقل النهائي؟`
+            );
+            if (!finalIrreversibleConfirm) return;
 
             await ensureFirebaseSession();
-            const batch = db.batch();
-            batch.update(db.collection("employees_gas").doc(emp.id), { responsibility: GTU_HEAD_ROLE });
-            batch.update(db.collection("employees_gas").doc(existingGtuHead.id), { responsibility: '' });
-            await batch.commit();
-            emp.responsibility = GTU_HEAD_ROLE; existingGtuHead.responsibility = '';
-            if (currentEmployee && currentEmployee.id === existingGtuHead.id) {
-                currentEmployee.responsibility = '';
-                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+            try {
+                const batch = db.batch();
+                batch.update(db.collection("employees_gas").doc(emp.id), { responsibility: GTU_HEAD_ROLE });
+                batch.update(db.collection("employees_gas").doc(existingGtuHead.id), { responsibility: '' });
+                await batch.commit();
+
+                emp.responsibility = GTU_HEAD_ROLE;
+                existingGtuHead.responsibility = '';
+
+                if (currentEmployee && currentEmployee.id === existingGtuHead.id) {
+                    currentEmployee.responsibility = '';
+                    safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+                }
+
+                closeResponsibilityModal();
+                alert(`✅ تم نقل رتبة (${GTU_HEAD_ROLE}) بنجاح إلى (${emp.name}).`);
+                await checkUserRoleAndRedirect();
+                return;
+            } catch (err) {
+                alert('خطأ في نقل رتبة مسؤول الشعبة: ' + err.message);
+                return;
             }
-            closeResponsibilityModal();
-            alert(`✅ تم نقل رتبة (${GTU_HEAD_ROLE}) إلى (${emp.name}).`);
-            await checkUserRoleAndRedirect();
-            return;
         }
+
         if (existingGtuHead) {
-            alert(`⚠️ رتبة (${GTU_HEAD_ROLE}) مسندة حالياً إلى (${existingGtuHead.name}).`);
+            alert(`⚠️ لا يمكن إسناد رتبة (${GTU_HEAD_ROLE}) لأكثر من موظف في نفس الوقت.\nالمسؤول الحالي هو: (${existingGtuHead.name}).\nيرجى تخفيضه أو إزالة مسؤوليته أولاً.`);
             return;
         }
     }
 
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(emp.id).update({ responsibility: newRole }).then(async () => {
-        emp.responsibility = newRole;
-        if (currentEmployee && currentEmployee.id === emp.id) {
-            currentEmployee.responsibility = newRole;
-            safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
-        }
-        closeResponsibilityModal(); renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ: ' + err.message));
+    db.collection("employees_gas").doc(emp.id).update({ responsibility: newRole })
+        .then(async () => {
+            emp.responsibility = newRole;
+            if (currentEmployee && currentEmployee.id === emp.id) {
+                currentEmployee.responsibility = newRole;
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+            }
+            closeResponsibilityModal();
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في حفظ المسؤولية: ' + err.message));
 }
 
 async function updateEmpStatus(docId, newStatus) {
     closeEmployeeActionMenu();
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(docId).update({ status: newStatus }).then(() => {
-        const target = founderEmployeesCache.find(u => u.id === docId);
-        if (target) target.status = newStatus;
-        renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ: ' + err.message));
+    db.collection("employees_gas").doc(docId).update({ status: newStatus })
+        .then(() => {
+            const target = founderEmployeesCache.find(u => u.id === docId);
+            if (target) target.status = newStatus;
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ: ' + err.message));
 }
 
 async function deleteEmployee(docId, empName) {
     closeEmployeeActionMenu();
     if (!confirm(`هل أنت متأكد من حذف طلب/حساب (${empName}) نهائياً؟`)) return;
     await ensureFirebaseSession();
-    db.collection("employees_gas").doc(docId).delete().then(() => {
-        founderEmployeesCache = founderEmployeesCache.filter(u => u.id !== docId);
-        renderFounderEmployeesByActiveTab();
-    }).catch(err => alert('خطأ في الحذف: ' + err.message));
+    db.collection("employees_gas").doc(docId).delete()
+        .then(() => {
+            founderEmployeesCache = founderEmployeesCache.filter(u => u.id !== docId);
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في الحذف: ' + err.message));
 }
 
-function viewIdImage(base64) { closeEmployeeActionMenu(); document.getElementById('modal-id-img').src = base64; document.getElementById('idImageModal').style.display = 'flex'; }
-function closeIdModal() { document.getElementById('idImageModal').style.display = 'none'; }
+function viewIdImage(base64) {
+    closeEmployeeActionMenu();
+    document.getElementById('modal-id-img').src = base64;
+    document.getElementById('idImageModal').style.display = 'flex';
+}
+function closeIdModal() {
+    document.getElementById('idImageModal').style.display = 'none';
+}
 
 async function openTodayForm() {
     await checkAndRunAutoArchiveAt630();
     const dateKey = getActiveShiftDateKey();
-    document.getElementById('current-shift-date-label').textContent = `تاريخ الوردية النشطة: ${dateKey} • الوجبة المناوبة: وجبة ${getDutyShiftNumberForDate(dateKey)}`;
+    const dutyShift = getDutyShiftNumberForDate(dateKey);
+    document.getElementById('current-shift-date-label').textContent = `تاريخ الوردية النشطة: ${dateKey} • الوجبة المناوبة: وجبة ${dutyShift}`;
     startGeofenceTracking();
     applyDutyPermissionToTodayForm(dateKey);
     switchTab('today-form-section');
 
-    const savedTodayData = safeLocalStorageGet('shift_data_gas_' + dateKey);
-    if (savedTodayData) { try { applyShiftDataToUI(JSON.parse(savedTodayData)); } catch (e) {} }
-    else resetFormInputsOnly(false);
+    let savedTodayData = safeLocalStorageGet('shift_data_gas_' + dateKey);
+    if (savedTodayData) {
+        try {
+            let parsed = JSON.parse(savedTodayData);
+            applyShiftDataToUI(parsed);
+        } catch(e) {}
+    } else {
+        resetFormInputsOnly(false);
+    }
 
     await ensureFirebaseSession();
     attachLiveShiftListener(dateKey);
@@ -1845,7 +2405,8 @@ hours.forEach((hour, index) => {
 });
 
 function setQutryStatus(status, shouldSave = true) {
-    if (shouldSave && !isUserAllowedToEnterReadings()) return;
+    const dateKey = getActiveShiftDateKey();
+    if (shouldSave && !isUserAllowedToEnterReadings(dateKey)) return;
     qutryState = status;
     document.getElementById('qutry_off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
     document.getElementById('qutry_on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
@@ -1853,7 +2414,8 @@ function setQutryStatus(status, shouldSave = true) {
 }
 
 function setSolarStatus(solar, status, shouldSave = true) {
-    if (shouldSave && !isUserAllowedToEnterReadings()) return;
+    const dateKey = getActiveShiftDateKey();
+    if (shouldSave && !isUserAllowedToEnterReadings(dateKey)) return;
     if (solar === 'A') {
         solarAState = status;
         document.getElementById('solarA_off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
@@ -1871,28 +2433,37 @@ function setSolarStatus(solar, status, shouldSave = true) {
 function checkValue(index) {
     const flowVal = parseFloat(document.getElementById(`flow_${index}`).value);
     const rowItem = document.getElementById(`row_item_${index}`);
-    if (!isNaN(flowVal) && flowVal >= 50000) rowItem.classList.add('high-value');
-    else rowItem.classList.remove('high-value');
+    if (!isNaN(flowVal) && flowVal >= 50000) {
+        rowItem.classList.add('high-value');
+    } else {
+        rowItem.classList.remove('high-value');
+    }
     calculate();
 }
 
 function calculate() {
-    let sum = 0, filledCount = 0;
+    let sum = 0; let filledCount = 0;
     for (let i = 0; i < hours.length; i++) {
         const valStr = document.getElementById(`flow_${i}`).value;
-        if (valStr !== '' && !isNaN(valStr)) { sum += parseFloat(valStr); filledCount++; }
+        if (valStr !== '' && !isNaN(valStr)) {
+            sum += parseFloat(valStr);
+            filledCount++;
+        }
     }
-    const box1 = document.getElementById('box1'), box2 = document.getElementById('box2');
+    const box1 = document.getElementById('box1');
+    const box2 = document.getElementById('box2');
     if (filledCount === hours.length) {
         const result1 = sum * 2;
         const result2 = (result1 * 35.3147) / 1000000;
         document.getElementById('finalResult1').value = `${formatNumber(result1)} M³/DAY`;
         document.getElementById('finalResult2').value = `${formatMmscfFourDigits(result2)} MMSCF/DAY`;
-        box1.classList.add('active-result'); box2.classList.add('active-result');
+        box1.classList.add('active-result');
+        box2.classList.add('active-result');
     } else {
         document.getElementById('finalResult1').value = '-';
         document.getElementById('finalResult2').value = '-';
-        box1.classList.remove('active-result'); box2.classList.remove('active-result');
+        box1.classList.remove('active-result');
+        box2.classList.remove('active-result');
     }
 }
 
@@ -1904,7 +2475,8 @@ function collectCurrentFormData() {
     const dateKey = getActiveShiftDateKey();
     const notesEl = document.getElementById('shiftNotes');
     return {
-        date: dateKey, dutyShift: getDutyShiftNumberForDate(dateKey),
+        date: dateKey,
+        dutyShift: getDutyShiftNumberForDate(dateKey),
         recordedBy: currentEmployee ? currentEmployee.name : 'غير معروف',
         updatedBy: currentEmployee ? currentEmployee.name : 'غير معروف',
         updatedAt: new Date().toISOString(),
@@ -1924,50 +2496,98 @@ function collectCurrentFormData() {
 
 async function flushLiveShiftToFirestore(dateKey, data) {
     await ensureFirebaseSession();
-    try { await db.collection("active_shift_gas").doc(dateKey).set(data, { merge: true }); } catch (e) {}
+    try {
+        await db.collection("active_shift_gas").doc(dateKey).set(data, { merge: true });
+    } catch (err) {
+        console.warn("Live sync save warning:", err.message);
+    }
 }
 
 function autoSaveToday() {
     if (isApplyingRemoteUpdate || isAutoArchivingInProgress) return;
     const dateKey = getActiveShiftDateKey();
-    if (!isUserAllowedToEnterReadings()) return;
+    if (!isUserAllowedToEnterReadings(dateKey)) return;
+
     const data = collectCurrentFormData();
     safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(data));
     attachLiveShiftListener(dateKey);
+
     if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    saveDebounceTimer = setTimeout(() => flushLiveShiftToFirestore(dateKey, data), 40);
+    saveDebounceTimer = setTimeout(() => {
+        flushLiveShiftToFirestore(dateKey, data);
+    }, 40);
 }
 
 function applyShiftDataToUI(data, forceSyncFocused = false) {
     if (!data) return;
     isApplyingRemoteUpdate = true;
+
     const activeEl = forceSyncFocused ? null : document.activeElement;
-    const grids = Array.isArray(data.grids) ? data.grids : [], strats = Array.isArray(data.strats) ? data.strats : [], flows = Array.isArray(data.flows) ? data.flows : [];
+    const grids = Array.isArray(data.grids) ? data.grids : [];
+    const strats = Array.isArray(data.strats) ? data.strats : [];
+    const flows = Array.isArray(data.flows) ? data.flows : [];
+
     hours.forEach((h, i) => {
-        const g = document.getElementById(`grid_${i}`), s = document.getElementById(`strat_${i}`), f = document.getElementById(`flow_${i}`);
-        if (activeEl !== g && g.value !== (grids[i] || '')) g.value = grids[i] || '';
-        if (activeEl !== s && s.value !== (strats[i] || '')) s.value = strats[i] || '';
-        if (activeEl !== f && f.value !== (flows[i] || '')) f.value = flows[i] || '';
+        const gridInput = document.getElementById(`grid_${i}`);
+        const stratInput = document.getElementById(`strat_${i}`);
+        const flowInput = document.getElementById(`flow_${i}`);
+
+        const nextGrid = grids[i] || '';
+        const nextStrat = strats[i] || '';
+        const nextFlow = flows[i] || '';
+
+        if (activeEl !== gridInput && gridInput.value !== nextGrid) {
+            gridInput.value = nextGrid;
+        }
+        if (activeEl !== stratInput && stratInput.value !== nextStrat) {
+            stratInput.value = nextStrat;
+        }
+        if (activeEl !== flowInput && flowInput.value !== nextFlow) {
+            flowInput.value = nextFlow;
+        }
         checkValue(i);
     });
+
     setQutryStatus(data.qutry || 'off', false);
-    const nat = document.getElementById('nationalLine'), iran = document.getElementById('iranianLine');
-    if (activeEl !== nat && nat.value !== (data.national || '')) nat.value = data.national || '';
-    if (activeEl !== iran && iran.value !== (data.iranian || '')) iran.value = data.iranian || '';
+
+    const natInput = document.getElementById('nationalLine');
+    const iranInput = document.getElementById('iranianLine');
+    if (activeEl !== natInput && natInput.value !== (data.national || '')) {
+        natInput.value = data.national || '';
+    }
+    if (activeEl !== iranInput && iranInput.value !== (data.iranian || '')) {
+        iranInput.value = data.iranian || '';
+    }
+
     if (data.solarA) {
         setSolarStatus('A', data.solarA.state || 'off', false);
-        const sucA = document.getElementById('solarA_suc'), disA = document.getElementById('solarA_dis');
-        if (activeEl !== sucA && sucA.value !== (data.solarA.suc || '')) sucA.value = data.solarA.suc || '';
-        if (activeEl !== disA && disA.value !== (data.solarA.dis || '')) disA.value = data.solarA.dis || '';
+        const sucA = document.getElementById('solarA_suc');
+        const disA = document.getElementById('solarA_dis');
+        if (activeEl !== sucA && sucA.value !== (data.solarA.suc || '')) {
+            sucA.value = data.solarA.suc || '';
+        }
+        if (activeEl !== disA && disA.value !== (data.solarA.dis || '')) {
+            disA.value = data.solarA.dis || '';
+        }
     }
+
     if (data.solarB) {
         setSolarStatus('B', data.solarB.state || 'off', false);
-        const sucB = document.getElementById('solarB_suc'), disB = document.getElementById('solarB_dis');
-        if (activeEl !== sucB && sucB.value !== (data.solarB.suc || '')) sucB.value = data.solarB.suc || '';
-        if (activeEl !== disB && disB.value !== (data.solarB.dis || '')) disB.value = data.solarB.dis || '';
+        const sucB = document.getElementById('solarB_suc');
+        const disB = document.getElementById('solarB_dis');
+        if (activeEl !== sucB && sucB.value !== (data.solarB.suc || '')) {
+            sucB.value = data.solarB.suc || '';
+        }
+        if (activeEl !== disB && disB.value !== (data.solarB.dis || '')) {
+            disB.value = data.solarB.dis || '';
+        }
     }
+
     const notesEl = document.getElementById('shiftNotes');
-    if (notesEl && activeEl !== notesEl && notesEl.value !== (data.notes || '')) notesEl.value = data.notes || '';
+    if (notesEl && activeEl !== notesEl && notesEl.value !== (data.notes || '')) {
+        notesEl.value = data.notes || '';
+    }
+
     calculate();
     isApplyingRemoteUpdate = false;
 }
@@ -1980,10 +2600,17 @@ function resetFormInputsOnly(shouldSave = false) {
         document.getElementById(`flow_${i}`).value = '';
         document.getElementById(`row_item_${i}`).classList.remove('high-value');
     });
-    ['nationalLine', 'iranianLine', 'solarA_suc', 'solarA_dis', 'solarB_suc', 'solarB_dis', 'shiftNotes'].forEach(id => {
-        const el = document.getElementById(id); if (el) el.value = '';
-    });
-    setQutryStatus('off', false); setSolarStatus('A', 'off', false); setSolarStatus('B', 'off', false);
+    document.getElementById('nationalLine').value = '';
+    document.getElementById('iranianLine').value = '';
+    document.getElementById('solarA_suc').value = '';
+    document.getElementById('solarA_dis').value = '';
+    document.getElementById('solarB_suc').value = '';
+    document.getElementById('solarB_dis').value = '';
+    const notesEl = document.getElementById('shiftNotes');
+    if (notesEl) notesEl.value = '';
+    setQutryStatus('off', false);
+    setSolarStatus('A', 'off', false);
+    setSolarStatus('B', 'off', false);
     calculate();
     isApplyingRemoteUpdate = false;
     if (shouldSave) autoSaveToday();
@@ -1991,134 +2618,259 @@ function resetFormInputsOnly(shouldSave = false) {
 
 function parseNumericMetric(val) {
     if (val === undefined || val === null) return null;
-    const cleaned = String(val).replace(/m³\/day|m3\/day|mmscf\/day|,/gi, '').trim();
+    const cleaned = String(val)
+        .replace(/m³\/day|m3\/day|mmscf\/day|,/gi, '')
+        .trim();
     if (!cleaned || cleaned === '-') return null;
     const num = Number(cleaned);
     return isNaN(num) ? null : num;
 }
+
 function normalizeToIsoDateStr(dateStr) {
     const raw = String(dateStr || '').trim();
     let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-    if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+    if (m) {
+        return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+    }
     m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-    if (m) return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    if (m) {
+        return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    }
     return '';
 }
+
 function syncNativeDatePicker(targetInputId, pickerEl) {
     const target = document.getElementById(targetInputId);
-    if (target && pickerEl && pickerEl.value) target.value = pickerEl.value;
+    if (target && pickerEl && pickerEl.value) {
+        target.value = pickerEl.value;
+    }
 }
+
 function openNativeDatePicker(pickerId) {
     const picker = document.getElementById(pickerId);
-    const textInput = document.getElementById(pickerId === 'picker-range-from' ? 'custom-range-from' : 'custom-range-to');
+    const textInputId = pickerId === 'picker-range-from' ? 'custom-range-from' : 'custom-range-to';
+    const textInput = document.getElementById(textInputId);
     if (!picker) return;
+
     const normalized = textInput ? normalizeToIsoDateStr(textInput.value) : '';
-    if (normalized) picker.value = normalized;
-    if (typeof picker.showPicker === 'function') picker.showPicker();
-    else { picker.focus(); picker.click(); }
+    if (normalized) {
+        picker.value = normalized;
+    }
+    if (typeof picker.showPicker === 'function') {
+        picker.showPicker();
+    } else {
+        picker.focus();
+        picker.click();
+    }
 }
+
 function extractMonthKeyFromDateStr(dateStr) {
     const iso = normalizeToIsoDateStr(dateStr);
-    return iso ? iso.slice(0, 7) : 'غير-محدد';
+    if (iso) return iso.slice(0, 7);
+    return 'غير-محدد';
 }
+
 function getSortableDateTimestamp(dateStr) {
     const iso = normalizeToIsoDateStr(dateStr);
     if (!iso) return 0;
     const [y, m, d] = iso.split('-').map(Number);
     return Date.UTC(y, m - 1, d);
 }
+
 function formatMonthTitleArabic(monthKey) {
     if (!monthKey || monthKey === 'غير-محدد') return 'أيام غير محددة الشهر';
     const parts = monthKey.split('-');
     if (parts.length !== 2) return monthKey;
-    return `${ARABIC_MONTH_NAMES[parts[1].padStart(2, '0')] || `شهر ${parts[1]}`} ${parts[0]}`;
+    const year = parts[0];
+    const mm = parts[1].padStart(2, '0');
+    const monthName = ARABIC_MONTH_NAMES[mm] || `شهر ${mm}`;
+    return `${monthName} ${year}`;
 }
+
 function computeMonthCumulativeStats(recordsList) {
-    let totalSum = 0, m3daySum = 0, completedDaysCount = 0;
+    let totalSum = 0;
+    let m3daySum = 0;
+    let completedDaysCount = 0;
+
     (recordsList || []).forEach(rec => {
-        const tVal = parseNumericMetric(rec.total), mVal = parseNumericMetric(resolveMmscfDisplayValue(rec));
+        const tVal = parseNumericMetric(rec.total);
+        const mVal = parseNumericMetric(resolveMmscfDisplayValue(rec));
         if (tVal !== null) totalSum += tVal;
         if (mVal !== null) m3daySum += mVal;
         if (tVal !== null || mVal !== null) completedDaysCount++;
     });
-    return { daysCount: (recordsList || []).length, completedDaysCount, totalSum, m3daySum, formattedTotal: formatNumber(totalSum), formattedM3Day: formatMmscfFourDigits(m3daySum) };
+
+    return {
+        daysCount: (recordsList || []).length,
+        completedDaysCount,
+        totalSum,
+        m3daySum,
+        formattedTotal: formatNumber(totalSum),
+        formattedM3Day: formatMmscfFourDigits(m3daySum)
+    };
 }
+
 function getRecordsInCustomDateRange(fromStr, toStr) {
-    const fromIso = normalizeToIsoDateStr(fromStr), toIso = normalizeToIsoDateStr(toStr);
+    const fromIso = normalizeToIsoDateStr(fromStr);
+    const toIso = normalizeToIsoDateStr(toStr);
     if (!fromIso || !toIso) return [];
-    const [startIso, endIso] = fromIso <= toIso ? [fromIso, toIso] : [toIso, fromIso];
-    return archiveRecordsCache.filter(rec => {
-        const recIso = normalizeToIsoDateStr(rec.date);
-        return recIso && recIso >= startIso && recIso <= endIso;
-    }).sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
+
+    const startIso = fromIso <= toIso ? fromIso : toIso;
+    const endIso = fromIso <= toIso ? toIso : fromIso;
+
+    return archiveRecordsCache
+        .filter(rec => {
+            const recIso = normalizeToIsoDateStr(rec.date);
+            return recIso && recIso >= startIso && recIso <= endIso;
+        })
+        .sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
 }
+
 function applyCustomDateRangeFilter() {
-    const fromInput = document.getElementById('custom-range-from'), toInput = document.getElementById('custom-range-to');
-    const fromIso = normalizeToIsoDateStr(fromInput ? fromInput.value.trim() : ''), toIso = normalizeToIsoDateStr(toInput ? toInput.value.trim() : '');
-    if (!fromIso || !toIso) { alert('⚠️ صيغة التاريخ غير صحيحة (YYYY-MM-DD).'); return; }
+    const fromInput = document.getElementById('custom-range-from');
+    const toInput = document.getElementById('custom-range-to');
+    const fromVal = fromInput ? fromInput.value.trim() : '';
+    const toVal = toInput ? toInput.value.trim() : '';
+
+    if (!fromVal || !toVal) {
+        alert('⚠️ يرجى إدخال تاريخ البداية والنهاية بصيغة YYYY-MM-DD أو اختيارهما من التقويم.');
+        return;
+    }
+
+    const fromIso = normalizeToIsoDateStr(fromVal);
+    const toIso = normalizeToIsoDateStr(toVal);
+    if (!fromIso || !toIso) {
+        alert('⚠️ صيغة التاريخ غير صحيحة. يرجى إدخال التاريخ بصيغة YYYY-MM-DD أو اختياره من التقويم.');
+        return;
+    }
+
     customRangeFilter.active = true;
-    [customRangeFilter.fromDate, customRangeFilter.toDate] = fromIso <= toIso ? [fromIso, toIso] : [toIso, fromIso];
+    customRangeFilter.fromDate = fromIso <= toIso ? fromIso : toIso;
+    customRangeFilter.toDate = fromIso <= toIso ? toIso : fromIso;
+    if (fromInput) fromInput.value = customRangeFilter.fromDate;
+    if (toInput) toInput.value = customRangeFilter.toDate;
     renderArchiveSectionContent();
 }
-function clearCustomDateRangeFilter() { customRangeFilter = { active: false, fromDate: '', toDate: '' }; renderArchiveSectionContent(); }
+
+function clearCustomDateRangeFilter() {
+    customRangeFilter.active = false;
+    customRangeFilter.fromDate = '';
+    customRangeFilter.toDate = '';
+    renderArchiveSectionContent();
+}
 
 function copyCustomDateRangeSummary(fromVal, toVal) {
-    const stats = computeMonthCumulativeStats(getRecordsInCustomDateRange(fromVal, toVal));
-    const txt = `ملخص فترة القراءات\nمن: ${fromVal}\nإلى: ${toVal}\nالأيام المحتسبة: ${stats.completedDaysCount} من ${stats.daysCount}\nمجموع TOTAL: ${stats.formattedTotal} M³/DAY\nالمتراكم الكلي: ${stats.formattedM3Day} MMSCF/DAY`;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => alert('✅ تم نسخ ملخص الفترة.')).catch(() => alert(txt));
-    else alert(txt);
+    const list = getRecordsInCustomDateRange(fromVal, toVal);
+    const stats = computeMonthCumulativeStats(list);
+    const summaryText =
+        `ملخص فترة القراءات\n` +
+        `من تاريخ: ${fromVal}\n` +
+        `إلى تاريخ: ${toVal}\n` +
+        `عدد الأيام المحتسبة: ${stats.completedDaysCount} من ${stats.daysCount} يوم\n` +
+        `مجموع TOTAL: ${stats.formattedTotal} M³/DAY\n` +
+        `المتراكم الكلي: ${stats.formattedM3Day} MMSCF/DAY`;
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(summaryText)
+            .then(() => alert('✅ تم نسخ ملخص الفترة جاهزاً للإرسال.'))
+            .catch(() => fallbackCopyText(summaryText));
+    } else {
+        fallbackCopyText(summaryText);
+    }
+}
+
+function fallbackCopyText(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try {
+        document.execCommand('copy');
+        alert('✅ تم نسخ ملخص الفترة جاهزاً للإرسال.');
+    } catch (e) {
+        alert(text);
+    }
+    document.body.removeChild(area);
 }
 
 function buildCustomRangeCalculatorElement() {
     const defaultFrom = normalizeToIsoDateStr(customRangeFilter.fromDate || '');
     const defaultTo = normalizeToIsoDateStr(customRangeFilter.toDate || '');
     const isActive = Boolean(customRangeFilter.active && defaultFrom && defaultTo);
+
     const box = document.createElement('div');
     box.style.cssText = 'background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:14px; padding:12px; margin-bottom:14px; text-align:right;';
 
     let resultHtml = '';
     if (isActive) {
-        const stats = computeMonthCumulativeStats(getRecordsInCustomDateRange(defaultFrom, defaultTo));
+        const matched = getRecordsInCustomDateRange(defaultFrom, defaultTo);
+        const stats = computeMonthCumulativeStats(matched);
         resultHtml = `
             <div style="margin-top:10px; background:linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%); border:1.5px solid #10b981; border-radius:12px; padding:12px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                    <span style="font-size:12.5px; font-weight:900; color:#065f46;">نتيجة الفترة (<span dir="ltr">${defaultFrom}</span> → <span dir="ltr">${defaultTo}</span>)</span>
-                    <button type="button" onclick="copyCustomDateRangeSummary('${defaultFrom}', '${defaultTo}')" style="background:#0d9488; color:#fff; border:none; border-radius:8px; padding:5px 10px; font-size:11.5px; font-weight:800; cursor:pointer;">نسخ الملخص</button>
+                    <span style="font-size:12.5px; font-weight:900; color:#065f46;">
+                        <i class="fa-solid fa-square-poll-vertical"></i> نتيجة الفترة من (<span dir="ltr" style="unicode-bidi:isolate;">${defaultFrom}</span>) إلى (<span dir="ltr" style="unicode-bidi:isolate;">${defaultTo}</span>)
+                    </span>
+                    <button type="button" onclick="copyCustomDateRangeSummary('${defaultFrom}', '${defaultTo}')" style="background:#0d9488; color:#ffffff; border:none; border-radius:8px; padding:5px 10px; font-size:11.5px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; gap:5px;">
+                        <i class="fa-solid fa-copy"></i> نسخ الملخص
+                    </button>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                    <div style="background:#fff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;"><div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL</div><div style="font-size:13.5px; color:#065f46; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</div></div>
-                    <div style="background:#fff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;"><div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي</div><div style="font-size:13.5px; color:#065f46; font-weight:900;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div></div>
+                    <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
+                        <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL (M³/DAY)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} M³/DAY</div>
+                    </div>
+                    <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:9px;">
+                        <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (MMSCF/DAY)</div>
+                        <div style="font-size:13.5px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div>
+                    </div>
+                </div>
+                <div style="font-size:11.5px; color:#334155; font-weight:700; margin-top:8px;">
+                    عدد الأيام ضمن الفترة: <strong>${stats.daysCount}</strong> يوم • الأيام المحتسبة: <strong>${stats.completedDaysCount}</strong> يوم
                 </div>
             </div>
         `;
     }
 
     box.innerHTML = `
-        <div style="font-size:13px; font-weight:900; color:#0f172a; margin-bottom:8px;"><i class="fa-solid fa-calendar-week" style="color:#0d9488;"></i> حاسبة المتراكم والتوتال لفترة مخصصة</div>
+        <div style="font-size:13px; font-weight:900; color:#0f172a; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+            <i class="fa-solid fa-calendar-week" style="color:#0d9488;"></i> حاسبة المتراكم والتوتال لفترة مخصصة (من تاريخ إلى تاريخ)
+        </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <div>
-                <label>من تاريخ</label>
-                <div style="position:relative; display:flex; align-items:center; background:#fff; border:1px solid #cbd5e1; border-radius:9px;">
-                    <input type="text" id="custom-range-from" value="${defaultFrom}" placeholder="YYYY-MM-DD" dir="ltr" style="border:none; background:transparent;">
-                    <button type="button" onclick="openNativeDatePicker('picker-range-from')" style="position:absolute; right:6px; background:none; border:none; cursor:pointer;"><i class="fa-regular fa-calendar"></i></button>
+                <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">من تاريخ</label>
+                <div style="position:relative; display:flex; align-items:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:9px; overflow:hidden;">
+                    <input type="text" id="custom-range-from" value="${defaultFrom}" placeholder="YYYY-MM-DD" inputmode="numeric" dir="ltr" style="width:100%; padding:8px 34px 8px 8px; border:none; outline:none; font-size:12px; font-weight:700; background:transparent; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                    <button type="button" onclick="openNativeDatePicker('picker-range-from')" title="اختيار من التقويم" style="position:absolute; right:6px; background:none; border:none; color:#475569; cursor:pointer; padding:4px;">
+                        <i class="fa-regular fa-calendar"></i>
+                    </button>
                     <input type="date" id="picker-range-from" value="${defaultFrom}" onchange="syncNativeDatePicker('custom-range-from', this)" style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px;">
                 </div>
             </div>
             <div>
-                <label>إلى تاريخ</label>
-                <div style="position:relative; display:flex; align-items:center; background:#fff; border:1px solid #cbd5e1; border-radius:9px;">
-                    <input type="text" id="custom-range-to" value="${defaultTo}" placeholder="YYYY-MM-DD" dir="ltr" style="border:none; background:transparent;">
-                    <button type="button" onclick="openNativeDatePicker('picker-range-to')" style="position:absolute; right:6px; background:none; border:none; cursor:pointer;"><i class="fa-regular fa-calendar"></i></button>
+                <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">إلى تاريخ</label>
+                <div style="position:relative; display:flex; align-items:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:9px; overflow:hidden;">
+                    <input type="text" id="custom-range-to" value="${defaultTo}" placeholder="YYYY-MM-DD" inputmode="numeric" dir="ltr" style="width:100%; padding:8px 34px 8px 8px; border:none; outline:none; font-size:12px; font-weight:700; background:transparent; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                    <button type="button" onclick="openNativeDatePicker('picker-range-to')" title="اختيار من التقويم" style="position:absolute; right:6px; background:none; border:none; color:#475569; cursor:pointer; padding:4px;">
+                        <i class="fa-regular fa-calendar"></i>
+                    </button>
                     <input type="date" id="picker-range-to" value="${defaultTo}" onchange="syncNativeDatePicker('custom-range-to', this)" style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px;">
                 </div>
             </div>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px;">
-            <button type="button" onclick="applyCustomDateRangeFilter()" style="flex:1; background:#0f172a; color:#fff; border:none; border-radius:10px; padding:9px 12px; font-size:12.5px; font-weight:800; cursor:pointer;">احتساب الفترة</button>
-            ${isActive ? `<button type="button" onclick="clearCustomDateRangeFilter()" style="background:#e2e8f0; color:#0f172a; border:none; border-radius:10px; padding:9px 12px; font-size:12px; font-weight:800; cursor:pointer;">إلغاء الفترة</button>` : ''}
+            <button type="button" onclick="applyCustomDateRangeFilter()" style="flex:1; background:#0f172a; color:#ffffff; border:none; border-radius:10px; padding:9px 12px; font-size:12.5px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                <i class="fa-solid fa-calculator"></i> احتساب الفترة
+            </button>
+            ${isActive ? `
+                <button type="button" onclick="clearCustomDateRangeFilter()" style="background:#e2e8f0; color:#0f172a; border:none; border-radius:10px; padding:9px 12px; font-size:12px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif;">
+                    إلغاء الفترة
+                </button>
+            ` : ''}
         </div>
         ${resultHtml}
     `;
+
     return box;
 }
 
@@ -2126,7 +2878,7 @@ function buildArchiveDayCardElement(d) {
     const card = document.createElement('div');
     card.className = 'archive-card';
     card.innerHTML = `
-        <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: <span dir="ltr">${d.date}</span></h4>
+        <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: <span dir="ltr" style="unicode-bidi:isolate;">${d.date}</span></h4>
         <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
         <p><strong>MMSCF/DAY:</strong> ${resolveMmscfDisplayValue(d)}</p>
     `;
@@ -2134,14 +2886,23 @@ function buildArchiveDayCardElement(d) {
     return card;
 }
 
-function openCompletedMonthFolder(monthKey) { selectedCompletedMonthKey = monthKey; renderArchiveSectionContent(); }
-function backToArchiveOverview() { selectedCompletedMonthKey = null; renderArchiveSectionContent(); }
+function openCompletedMonthFolder(monthKey) {
+    selectedCompletedMonthKey = monthKey;
+    renderArchiveSectionContent();
+}
+
+function backToArchiveOverview() {
+    selectedCompletedMonthKey = null;
+    renderArchiveSectionContent();
+}
 
 function renderArchiveSectionContent() {
     const container = document.getElementById('archive-records-container');
     if (!container) return;
+
     if (!archiveRecordsCache || archiveRecordsCache.length === 0) {
-        selectedCompletedMonthKey = null; customRangeFilter.active = false;
+        selectedCompletedMonthKey = null;
+        customRangeFilter.active = false;
         container.innerHTML = '<p style="text-align: center; color: #64748b; font-size: 13px;">لا توجد سجلات محفوظة حتى الآن.</p>';
         return;
     }
@@ -2151,78 +2912,129 @@ function renderArchiveSectionContent() {
 
     if (customRangeFilter.active && customRangeFilter.fromDate && customRangeFilter.toDate) {
         const rangeRecords = getRecordsInCustomDateRange(customRangeFilter.fromDate, customRangeFilter.toDate);
-        if (rangeRecords.length === 0) container.innerHTML += '<p style="text-align:center; color:#64748b; font-size:13px;">لا توجد سجلات ضمن هذه الفترة.</p>';
-        else rangeRecords.forEach(d => container.appendChild(buildArchiveDayCardElement(d)));
+        const rangeTitle = document.createElement('div');
+        rangeTitle.style.cssText = 'font-size:13px; font-weight:900; color:#0f172a; margin:6px 0 8px;';
+        rangeTitle.textContent = `أيام الفترة المحددة (${rangeRecords.length} يوم):`;
+        container.appendChild(rangeTitle);
+
+        if (rangeRecords.length === 0) {
+            container.innerHTML += '<p style="text-align:center; color:#64748b; font-size:13px; padding:12px 0;">لا توجد سجلات مؤرشفة ضمن هذه الفترة.</p>';
+        } else {
+            rangeRecords.forEach(d => {
+                container.appendChild(buildArchiveDayCardElement(d));
+            });
+        }
         return;
     }
 
     const activeMonthKey = getActiveShiftDateKey().slice(0, 7);
-    const currentMonthRecords = [], completedMonthsMap = new Map();
+    const currentMonthRecords = [];
+    const completedMonthsMap = new Map();
+
     archiveRecordsCache.forEach(rec => {
         const mKey = extractMonthKeyFromDateStr(rec.date);
-        if (mKey === activeMonthKey) currentMonthRecords.push(rec);
-        else { if (!completedMonthsMap.has(mKey)) completedMonthsMap.set(mKey, []); completedMonthsMap.get(mKey).push(rec); }
+        if (mKey === activeMonthKey) {
+            currentMonthRecords.push(rec);
+        } else {
+            if (!completedMonthsMap.has(mKey)) {
+                completedMonthsMap.set(mKey, []);
+            }
+            completedMonthsMap.get(mKey).push(rec);
+        }
     });
+
     const sortedCompletedMonthKeys = Array.from(completedMonthsMap.keys()).sort((a, b) => b.localeCompare(a));
 
     if (selectedCompletedMonthKey) {
         const monthDays = completedMonthsMap.get(selectedCompletedMonthKey) || [];
         const stats = computeMonthCumulativeStats(monthDays);
+        const monthTitle = formatMonthTitleArabic(selectedCompletedMonthKey);
+
         const topBar = document.createElement('div');
-        topBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;';
-        topBar.innerHTML = `<button type="button" onclick="backToArchiveOverview()" style="background:#0f172a; color:#fff; border:none; border-radius:10px; padding:8px 14px; font-size:12.5px; font-weight:800; cursor:pointer;">العودة إلى ملفات الأشهر</button><span style="background:#e2e8f0; color:#0f172a; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:800;" dir="ltr">${selectedCompletedMonthKey} (${monthDays.length})</span>`;
+        topBar.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;';
+        topBar.innerHTML = `
+            <button type="button" onclick="backToArchiveOverview()" style="background:#0f172a; color:#ffffff; border:none; border-radius:10px; padding:8px 14px; font-size:12.5px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; gap:6px;">
+                <i class="fa-solid fa-arrow-right"></i> العودة إلى ملفات الأشهر والسجل
+            </button>
+            <span style="background:#e2e8f0; color:#0f172a; padding:6px 12px; border-radius:10px; font-size:12px; font-weight:800;" dir="ltr">
+                ${selectedCompletedMonthKey} (${monthDays.length})
+            </span>
+        `;
         container.appendChild(topBar);
 
         const summaryBox = document.createElement('div');
-        summaryBox.style.cssText = 'background:linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%); border:1.5px solid #10b981; border-radius:14px; padding:14px; margin-bottom:14px;';
+        summaryBox.style.cssText = 'background:linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%); border:1.5px solid #10b981; border-radius:14px; padding:14px; margin-bottom:14px; text-align:right;';
         summaryBox.innerHTML = `
-            <div style="font-size:14px; font-weight:900; color:#065f46; margin-bottom:8px;">ملخص ملف شهر: ${formatMonthTitleArabic(selectedCompletedMonthKey)}</div>
+            <div style="font-size:14px; font-weight:900; color:#065f46; margin-bottom:8px;">
+                <i class="fa-solid fa-folder-open" style="margin-left:6px;"></i> ملخص ملف شهر: ${monthTitle}
+            </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <div style="background:#fff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;"><div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL</div><div style="font-size:14px; color:#065f46; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</div></div>
-                <div style="background:#fff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;"><div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي</div><div style="font-size:14px; color:#065f46; font-weight:900;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div></div>
+                <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
+                    <div style="font-size:11px; color:#047857; font-weight:800;">مجموع TOTAL للشهر (M³/DAY)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedTotal} M³/DAY</div>
+                </div>
+                <div style="background:#ffffff; border:1px solid #a7f3d0; border-radius:10px; padding:10px;">
+                    <div style="font-size:11px; color:#047857; font-weight:800;">المتراكم الكلي (MMSCF/DAY)</div>
+                    <div style="font-size:14px; color:#065f46; font-weight:900; margin-top:2px;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</div>
+                </div>
+            </div>
+            <div style="font-size:11.5px; color:#475569; font-weight:700; margin-top:8px;">
+                عدد أيام الشهر المسجلة: <strong>${stats.daysCount}</strong> يوم (المحتسبة حسابياً: <strong>${stats.completedDaysCount}</strong> يوم)
             </div>
         `;
         container.appendChild(summaryBox);
-        monthDays.forEach(d => container.appendChild(buildArchiveDayCardElement(d)));
+
+        if (monthDays.length === 0) {
+            container.innerHTML += '<p style="text-align:center; color:#64748b; font-size:13px;">لا توجد أيام مسجلة في هذا الشهر.</p>';
+        } else {
+            monthDays.forEach(d => {
+                container.appendChild(buildArchiveDayCardElement(d));
+            });
+        }
         return;
     }
 
     if (sortedCompletedMonthKeys.length > 0) {
         const monthsHeader = document.createElement('div');
-        monthsHeader.style.cssText = 'font-size:13.5px; font-weight:900; color:#0f172a; margin-bottom:8px;';
-        monthsHeader.innerHTML = `<i class="fa-solid fa-folder-closed" style="color:#0284c7;"></i> ملفات الأشهر المكتملة:`;
+        monthsHeader.style.cssText = 'font-size:13.5px; font-weight:900; color:#0f172a; margin-bottom:8px; display:flex; align-items:center; gap:6px;';
+        monthsHeader.innerHTML = `<i class="fa-solid fa-folder-closed" style="color:#0284c7;"></i> ملفات الأشهر المكتملة (المجموع والمتراكم الشهري):`;
         container.appendChild(monthsHeader);
 
         sortedCompletedMonthKeys.forEach(mKey => {
-            const mDays = completedMonthsMap.get(mKey) || [], stats = computeMonthCumulativeStats(mDays);
+            const mDays = completedMonthsMap.get(mKey) || [];
+            const stats = computeMonthCumulativeStats(mDays);
+            const mTitle = formatMonthTitleArabic(mKey);
+
             const folderCard = document.createElement('div');
             folderCard.className = 'archive-card';
             folderCard.style.cssText = 'border-right-color:#0284c7; background:#f8fafc; margin-bottom:10px;';
             folderCard.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <h4 style="margin:0;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${formatMonthTitleArabic(mKey)} <span dir="ltr">(${mKey})</span></h4>
-                    <span style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px;">${mDays.length} يوم</span>
+                    <h4 style="margin:0; color:#0f172a;"><i class="fa-solid fa-folder" style="color:#0284c7; margin-left:6px;"></i> ${mTitle} <span dir="ltr" style="unicode-bidi:isolate;">(${mKey})</span></h4>
+                    <span style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px;">${mDays.length} يوم • فتح الملف</span>
                 </div>
-                <p style="margin-top:8px;"><strong>مجموع TOTAL:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</span></p>
-                <p><strong>المتراكم:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</span></p>
+                <p style="margin-top:8px;"><strong>مجموع TOTAL الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedTotal} M³/DAY</span></p>
+                <p><strong>المتراكم الشهري:</strong> <span style="color:#15803d; font-weight:900;" dir="ltr">${stats.formattedM3Day} MMSCF/DAY</span></p>
             `;
             folderCard.onclick = () => openCompletedMonthFolder(mKey);
             container.appendChild(folderCard);
         });
     }
 
-    const currentTitle = document.createElement('div');
-    currentTitle.style.cssText = 'font-size:13.5px; font-weight:900; color:#0d9488; margin:12px 0 8px;';
-    currentTitle.innerHTML = `<i class="fa-solid fa-calendar-day"></i> أيام الشهر الحالي (${formatMonthTitleArabic(activeMonthKey)}):`;
-    container.appendChild(currentTitle);
+    const currentMonthSectionTitle = document.createElement('div');
+    currentMonthSectionTitle.style.cssText = 'font-size:13.5px; font-weight:900; color:#0d9488; margin:12px 0 8px; display:flex; align-items:center; gap:6px;';
+    currentMonthSectionTitle.innerHTML = `<i class="fa-solid fa-calendar-day"></i> أيام الشهر الحالي (${formatMonthTitleArabic(activeMonthKey)}):`;
+    container.appendChild(currentMonthSectionTitle);
 
     if (currentMonthRecords.length === 0) {
         const emptyCurrent = document.createElement('p');
-        emptyCurrent.style.cssText = 'text-align:center; color:#64748b; font-size:13px;';
+        emptyCurrent.style.cssText = 'text-align:center; color:#64748b; font-size:13px; padding:12px 0;';
         emptyCurrent.textContent = 'لا توجد ورديات مؤرشفة في الشهر الحالي حتى الآن.';
         container.appendChild(emptyCurrent);
     } else {
-        currentMonthRecords.forEach(d => container.appendChild(buildArchiveDayCardElement(d)));
+        currentMonthRecords.forEach(d => {
+            container.appendChild(buildArchiveDayCardElement(d));
+        });
     }
 }
 
@@ -2235,14 +3047,18 @@ async function openArchiveSection() {
     const container = document.getElementById('archive-records-container');
     container.innerHTML = '<p style="text-align: center; color: #64748b; font-size: 13px;">جاري جلب الأرشيف وملفات الأشهر...</p>';
     await ensureFirebaseSession();
-    db.collection("shift_archive_gas").get().then(snapshot => {
-        archiveRecordsCache = [];
-        snapshot.forEach(doc => archiveRecordsCache.push({ id: doc.id, ...doc.data() }));
-        archiveRecordsCache.sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
-        renderArchiveSectionContent();
-    }).catch(err => {
-        container.innerHTML = '<p style="text-align: center; color: #ef4444;">خطأ في جلب الأرشيف: ' + err.message + '</p>';
-    });
+    db.collection("shift_archive_gas").get()
+        .then(snapshot => {
+            archiveRecordsCache = [];
+            snapshot.forEach(doc => {
+                archiveRecordsCache.push({ id: doc.id, ...doc.data() });
+            });
+            archiveRecordsCache.sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
+            renderArchiveSectionContent();
+        })
+        .catch(err => {
+            container.innerHTML = '<p style="text-align: center; color: #ef4444;">خطأ في جلب الأرشيف: ' + err.message + '</p>';
+        });
     switchTab('archive-section');
 }
 
@@ -2268,28 +3084,38 @@ function buildBackfillRowsOnce() {
 
 function setBackfillQutry(status) {
     backfillQutryState = status;
-    document.getElementById('bf-qutry-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-    document.getElementById('bf-qutry-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+    const offBtn = document.getElementById('bf-qutry-off');
+    const onBtn = document.getElementById('bf-qutry-on');
+    if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+    if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
 }
 
 function setBackfillSolar(solar, status) {
     if (solar === 'A') {
         backfillSolarAState = status;
-        document.getElementById('bf-solarA-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-        document.getElementById('bf-solarA-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
-        document.getElementById('bf-solarA-pressures').className = status === 'on' ? 'pressures-row show' : 'pressures-row';
+        const offBtn = document.getElementById('bf-solarA-off');
+        const onBtn = document.getElementById('bf-solarA-on');
+        const pRow = document.getElementById('bf-solarA-pressures');
+        if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+        if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+        if (pRow) pRow.className = status === 'on' ? 'pressures-row show' : 'pressures-row';
     } else {
         backfillSolarBState = status;
-        document.getElementById('bf-solarB-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-        document.getElementById('bf-solarB-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
-        document.getElementById('bf-solarB-pressures').className = status === 'on' ? 'pressures-row show' : 'pressures-row';
+        const offBtn = document.getElementById('bf-solarB-off');
+        const onBtn = document.getElementById('bf-solarB-on');
+        const pRow = document.getElementById('bf-solarB-pressures');
+        if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+        if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+        if (pRow) pRow.className = status === 'on' ? 'pressures-row show' : 'pressures-row';
     }
 }
 
 function syncBackfillPickerFromText() {
-    const iso = normalizeToIsoDateStr(document.getElementById('backfill-date-input').value);
+    const input = document.getElementById('backfill-date-input');
     const picker = document.getElementById('backfill-date-picker');
-    if (iso && picker) picker.value = iso;
+    if (!input || !picker) return;
+    const iso = normalizeToIsoDateStr(input.value);
+    if (iso) picker.value = iso;
 }
 
 function syncBackfillTextFromPicker() {
@@ -2299,10 +3125,15 @@ function syncBackfillTextFromPicker() {
 }
 
 function recalculateBackfillTotals() {
-    const flows = hours.map((h, i) => document.getElementById(`bf_flow_${i}`) ? document.getElementById(`bf_flow_${i}`).value : '');
+    const flows = hours.map((h, i) => {
+        const el = document.getElementById(`bf_flow_${i}`);
+        return el ? el.value : '';
+    });
     const totals = computeTotalsFromFlowsArray(flows);
-    document.getElementById('bf-total-preview').textContent = totals.total;
-    document.getElementById('bf-m3day-preview').textContent = totals.m3day;
+    const tEl = document.getElementById('bf-total-preview');
+    const mEl = document.getElementById('bf-m3day-preview');
+    if (tEl) tEl.textContent = totals.total;
+    if (mEl) mEl.textContent = totals.m3day;
 }
 
 function openBackfillArchiveModal() {
@@ -2312,8 +3143,11 @@ function openBackfillArchiveModal() {
     }
     buildBackfillRowsOnce();
     const prevDate = getPreviousShiftDateKey(getActiveShiftDateKey());
-    document.getElementById('backfill-date-input').value = prevDate;
-    document.getElementById('backfill-date-picker').value = prevDate;
+    const dateInput = document.getElementById('backfill-date-input');
+    const datePicker = document.getElementById('backfill-date-picker');
+    if (dateInput) dateInput.value = prevDate;
+    if (datePicker) datePicker.value = prevDate;
+
     hours.forEach((h, i) => {
         ['grid', 'strat', 'flow'].forEach(p => {
             const el = document.getElementById(`bf_${p}_${i}`);
@@ -2321,24 +3155,34 @@ function openBackfillArchiveModal() {
         });
     });
     ['bf-national', 'bf-iranian', 'bf-solarA-suc', 'bf-solarA-dis', 'bf-solarB-suc', 'bf-solarB-dis', 'bf-notes'].forEach(id => {
-        const el = document.getElementById(id); if (el) el.value = '';
+        const el = document.getElementById(id);
+        if (el) el.value = '';
     });
     setBackfillQutry('off');
     setBackfillSolar('A', 'off');
     setBackfillSolar('B', 'off');
     recalculateBackfillTotals();
-    document.getElementById('backfillArchiveModal').style.display = 'flex';
+
+    const modal = document.getElementById('backfillArchiveModal');
+    if (modal) modal.style.display = 'flex';
 }
 
 function closeBackfillArchiveModal() {
-    document.getElementById('backfillArchiveModal').style.display = 'none';
+    const modal = document.getElementById('backfillArchiveModal');
+    if (modal) modal.style.display = 'none';
 }
 
 async function saveBackfillArchiveRecord() {
-    if (!hasAdminPanelAccess(currentEmployee)) return;
-    const rawDate = document.getElementById('backfill-date-input').value.trim();
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ إدخال قراءات سابقة متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
+    const rawDate = document.getElementById('backfill-date-input') ? document.getElementById('backfill-date-input').value.trim() : '';
     const isoDate = normalizeToIsoDateStr(rawDate);
-    if (!isoDate) { alert('⚠️ يرجى إدخال تاريخ صحيح بصيغة YYYY-MM-DD.'); return; }
+    if (!isoDate) {
+        alert('⚠️ يرجى إدخال تاريخ صحيح بصيغة YYYY-MM-DD أو اختياره من التقويم.');
+        return;
+    }
 
     const activeDateKey = getActiveShiftDateKey();
     if (isoDate === activeDateKey) {
@@ -2352,28 +3196,42 @@ async function saveBackfillArchiveRecord() {
     }
 
     const btn = document.getElementById('save-backfill-btn');
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري الحفظ...'; }
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ جاري الحفظ...';
+    }
 
-    const grids = hours.map((h, i) => document.getElementById(`bf_grid_${i}`).value);
-    const strats = hours.map((h, i) => document.getElementById(`bf_strat_${i}`).value);
-    const flows = hours.map((h, i) => document.getElementById(`bf_flow_${i}`).value);
+    const grids = hours.map((h, i) => (document.getElementById(`bf_grid_${i}`) || {}).value || '');
+    const strats = hours.map((h, i) => (document.getElementById(`bf_strat_${i}`) || {}).value || '');
+    const flows = hours.map((h, i) => (document.getElementById(`bf_flow_${i}`) || {}).value || '');
     const totals = computeTotalsFromFlowsArray(flows);
+    const editorName = currentEmployee ? currentEmployee.name : 'الإدارة';
 
     const recordData = {
         date: isoDate,
         dutyShift: getDutyShiftNumberForDate(isoDate),
         source: 'manual_backfill',
-        recordedBy: currentEmployee ? currentEmployee.name : 'الإدارة',
-        updatedBy: currentEmployee ? currentEmployee.name : 'الإدارة',
+        recordedBy: editorName,
+        updatedBy: editorName,
         archivedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        grids, strats, flows,
+        grids,
+        strats,
+        flows,
         qutry: backfillQutryState,
-        national: document.getElementById('bf-national').value,
-        iranian: document.getElementById('bf-iranian').value,
-        solarA: { state: backfillSolarAState, suc: document.getElementById('bf-solarA-suc').value, dis: document.getElementById('bf-solarA-dis').value },
-        solarB: { state: backfillSolarBState, suc: document.getElementById('bf-solarB-suc').value, dis: document.getElementById('bf-solarB-dis').value },
-        notes: document.getElementById('bf-notes').value,
+        national: (document.getElementById('bf-national') || {}).value || '',
+        iranian: (document.getElementById('bf-iranian') || {}).value || '',
+        solarA: {
+            state: backfillSolarAState,
+            suc: (document.getElementById('bf-solarA-suc') || {}).value || '',
+            dis: (document.getElementById('bf-solarA-dis') || {}).value || ''
+        },
+        solarB: {
+            state: backfillSolarBState,
+            suc: (document.getElementById('bf-solarB-suc') || {}).value || '',
+            dis: (document.getElementById('bf-solarB-dis') || {}).value || ''
+        },
+        notes: (document.getElementById('bf-notes') || {}).value || '',
         total: totals.total,
         m3day: totals.m3day
     };
@@ -2390,56 +3248,83 @@ async function saveBackfillArchiveRecord() {
     } catch (err) {
         alert('❌ تعذر الحفظ: ' + err.message);
     } finally {
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> حفظ في الأرشيف'; }
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> حفظ في الأرشيف';
+        }
     }
 }
 
 function computeTotalsFromFlowsArray(flowsArr) {
-    let sum = 0, filledCount = 0;
+    let sum = 0;
+    let filledCount = 0;
     for (let i = 0; i < hours.length; i++) {
         const raw = flowsArr && flowsArr[i] !== undefined ? String(flowsArr[i]).trim() : '';
-        if (raw !== '' && !isNaN(Number(raw))) { sum += parseFloat(raw); filledCount++; }
+        if (raw !== '' && !isNaN(Number(raw))) {
+            sum += parseFloat(raw);
+            filledCount++;
+        }
     }
     if (filledCount === hours.length) {
         const result1 = sum * 2;
         const result2 = (result1 * 35.3147) / 1000000;
-        return { total: `${formatNumber(result1)} M³/DAY`, m3day: `${formatMmscfFourDigits(result2)} MMSCF/DAY` };
+        return {
+            total: `${formatNumber(result1)} M³/DAY`,
+            m3day: `${formatMmscfFourDigits(result2)} MMSCF/DAY`
+        };
     }
-    return { total: '-', m3day: '-' };
+    return {
+        total: '-',
+        m3day: '-'
+    };
 }
 
 function setEditArchiveQutry(status) {
     if (!hasAdminPanelAccess(currentEmployee)) return;
     editArchiveQutryState = status;
-    document.getElementById('edit-arch-qutry-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-    document.getElementById('edit-arch-qutry-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+    const offBtn = document.getElementById('edit-arch-qutry-off');
+    const onBtn = document.getElementById('edit-arch-qutry-on');
+    if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+    if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
 }
 
 function setEditArchiveSolar(solar, status) {
     if (!hasAdminPanelAccess(currentEmployee)) return;
     if (solar === 'A') {
         editArchiveSolarAState = status;
-        document.getElementById('edit-arch-solarA-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-        document.getElementById('edit-arch-solarA-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
-        document.getElementById('edit-arch-solarA-pressures').style.display = status === 'on' ? 'grid' : 'none';
+        const offBtn = document.getElementById('edit-arch-solarA-off');
+        const onBtn = document.getElementById('edit-arch-solarA-on');
+        const pRow = document.getElementById('edit-arch-solarA-pressures');
+        if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+        if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+        if (pRow) pRow.style.display = status === 'on' ? 'grid' : 'none';
     } else {
         editArchiveSolarBState = status;
-        document.getElementById('edit-arch-solarB-off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
-        document.getElementById('edit-arch-solarB-on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
-        document.getElementById('edit-arch-solarB-pressures').style.display = status === 'on' ? 'grid' : 'none';
+        const offBtn = document.getElementById('edit-arch-solarB-off');
+        const onBtn = document.getElementById('edit-arch-solarB-on');
+        const pRow = document.getElementById('edit-arch-solarB-pressures');
+        if (offBtn) offBtn.className = status === 'off' ? 'status-btn active-off' : 'status-btn';
+        if (onBtn) onBtn.className = status === 'on' ? 'status-btn active-on' : 'status-btn';
+        if (pRow) pRow.style.display = status === 'on' ? 'grid' : 'none';
     }
 }
 
 function recalculateArchiveEditTotals() {
-    const flowsArr = hours.map((h, i) => document.getElementById(`edit_arch_flow_${i}`) ? document.getElementById(`edit_arch_flow_${i}`).value : '');
+    const flowsArr = hours.map((h, i) => {
+        const el = document.getElementById(`edit_arch_flow_${i}`);
+        return el ? el.value : '';
+    });
     const computed = computeTotalsFromFlowsArray(flowsArr);
-    document.getElementById('edit-arch-total-preview').textContent = computed.total;
-    document.getElementById('edit-arch-m3day-preview').textContent = computed.m3day;
+    const tEl = document.getElementById('edit-arch-total-preview');
+    const mEl = document.getElementById('edit-arch-m3day-preview');
+    if (tEl) tEl.textContent = computed.total;
+    if (mEl) mEl.textContent = computed.m3day;
 }
 
 function renderArchiveReadOnlyView(d) {
     const detailsContainer = document.getElementById('modal-content-details');
     const canEditArchive = hasAdminPanelAccess(currentEmployee);
+
     let html = `
         <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
             <p><strong>كابسة القطري:</strong> ${formatStatusBadgeHtml(d.qutry === 'on')}</p>
@@ -2449,11 +3334,16 @@ function renderArchiveReadOnlyView(d) {
             <div>${buildSolarUnitHtml('Solar B', d.solarB)}</div>
             <p style="margin-top:6px;"><strong>الملاحظات:</strong> ${d.notes || '-'}</p>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:5px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:5px; flex-wrap:wrap;">
             <div style="font-weight:800; color:#0d9488;">قراءات الساعات:</div>
-            ${canEditArchive ? `<button type="button" onclick="enterArchiveEditMode()" style="background:#f59e0b; color:#fff; border:none; border-radius:10px; padding:6px 12px; font-size:12px; font-weight:800; cursor:pointer;"><i class="fa-solid fa-pen-to-square"></i> تعديل بيانات الوردية</button>` : ''}
+            ${canEditArchive ? `
+                <button type="button" onclick="enterArchiveEditMode()" style="background:#f59e0b; color:#ffffff; border:none; border-radius:10px; padding:6px 12px; font-size:12px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif; display:inline-flex; align-items:center; gap:6px;">
+                    <i class="fa-solid fa-pen-to-square"></i> تعديل بيانات الوردية
+                </button>
+            ` : ''}
         </div>
     `;
+
     hours.forEach((h, i) => {
         const pal = HOUR_ROW_PALETTE[i % HOUR_ROW_PALETTE.length];
         html += `
@@ -2465,55 +3355,77 @@ function renderArchiveReadOnlyView(d) {
             </div>
         `;
     });
+
     html += `
-        <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e;">
+        <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:right;">
             <p style="color:#15803d; font-weight:900;">TOTAL: ${formatTotalWithUnit(d.total)}</p>
             <p style="color:#15803d; font-weight:900;">MMSCF/DAY: ${resolveMmscfDisplayValue(d)}</p>
         </div>
     `;
+
     detailsContainer.innerHTML = html;
 }
 
 function enterArchiveEditMode() {
-    if (!hasAdminPanelAccess(currentEmployee)) return;
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ تعديل بيانات الوردية متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
     const d = activeArchiveRecordForPrint;
     if (!d) return;
+
     isEditingArchiveRecord = true;
     editArchiveQutryState = d.qutry === 'on' ? 'on' : 'off';
     editArchiveSolarAState = (d.solarA && d.solarA.state === 'on') ? 'on' : 'off';
     editArchiveSolarBState = (d.solarB && d.solarB.state === 'on') ? 'on' : 'off';
 
-    const grids = Array.isArray(d.grids) ? d.grids : [], strats = Array.isArray(d.strats) ? d.strats : [], flows = Array.isArray(d.flows) ? d.flows : [];
-    const sucA = d.solarA ? (d.solarA.suc || '') : '', disA = d.solarA ? (d.solarA.dis || '') : '';
-    const sucB = d.solarB ? (d.solarB.suc || '') : '', disB = d.solarB ? (d.solarB.dis || '') : '';
+    const grids = Array.isArray(d.grids) ? d.grids : [];
+    const strats = Array.isArray(d.strats) ? d.strats : [];
+    const flows = Array.isArray(d.flows) ? d.flows : [];
+    const sucA = d.solarA && d.solarA.suc !== undefined ? d.solarA.suc : '';
+    const disA = d.solarA && d.solarA.dis !== undefined ? d.solarA.dis : '';
+    const sucB = d.solarB && d.solarB.suc !== undefined ? d.solarB.suc : '';
+    const disB = d.solarB && d.solarB.dis !== undefined ? d.solarB.dis : '';
 
+    const detailsContainer = document.getElementById('modal-content-details');
     let rowsHtml = '';
     hours.forEach((h, i) => {
         const pal = HOUR_ROW_PALETTE[i % HOUR_ROW_PALETTE.length];
         rowsHtml += `
             <div style="display:grid; grid-template-columns: 0.75fr 1fr 1fr 1fr; gap:6px; direction:ltr; align-items:center; background:${pal.bg}; padding:6px; border-radius:8px; border:1px solid #cbd5e1;">
-                <span style="background:${pal.timeBg}; border-radius:6px; padding:5px 4px; font-weight:900; font-size:12px; text-align:center;">${h}</span>
-                <input type="number" id="edit_arch_grid_${i}" value="${grids[i] || ''}" style="padding:6px; font-size:12px; text-align:center;">
-                <input type="number" id="edit_arch_strat_${i}" value="${strats[i] || ''}" style="padding:6px; font-size:12px; text-align:center;">
-                <input type="number" id="edit_arch_flow_${i}" value="${flows[i] || ''}" oninput="recalculateArchiveEditTotals()" style="padding:6px; font-size:12px; text-align:center;">
+                <span style="background:${pal.timeBg}; border-radius:6px; padding:5px 4px; font-weight:900; font-size:12px; text-align:center; color:#0f172a;">${h}</span>
+                <input type="number" id="edit_arch_grid_${i}" value="${grids[i] || ''}" placeholder="Grid" style="padding:6px; font-size:12px; text-align:center; background:#ffffff;">
+                <input type="number" id="edit_arch_strat_${i}" value="${strats[i] || ''}" placeholder="Strat" style="padding:6px; font-size:12px; text-align:center; background:#ffffff;">
+                <input type="number" id="edit_arch_flow_${i}" value="${flows[i] || ''}" placeholder="Flow" oninput="recalculateArchiveEditTotals()" style="padding:6px; font-size:12px; text-align:center; background:#ffffff;">
             </div>
         `;
     });
 
-    document.getElementById('modal-content-details').innerHTML = `
-        <div style="background:#fffbeb; border:1.5px solid #f59e0b; border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:10px;">
-            <div style="font-size:13px; font-weight:900; color:#92400e;">تعديل بيانات الوردية (${d.date})</div>
+    detailsContainer.innerHTML = `
+        <div style="background:#fffbeb; border:1.5px solid #f59e0b; border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:10px; text-align:right;">
+            <div style="font-size:13px; font-weight:900; color:#92400e;">
+                <i class="fa-solid fa-sliders"></i> وضع تعديل كافة معلومات الوردية (${d.date})
+            </div>
+
             <div>
-                <label>كابسة القطري:</label>
+                <label>كابسة القطري (Qutry Compressor):</label>
                 <div class="status-buttons">
                     <button type="button" id="edit-arch-qutry-off" class="status-btn ${editArchiveQutryState === 'off' ? 'active-off' : ''}" onclick="setEditArchiveQutry('off')">متوقفة</button>
                     <button type="button" id="edit-arch-qutry-on" class="status-btn ${editArchiveQutryState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveQutry('on')">بالعمل</button>
                 </div>
             </div>
+
             <div class="lines-pressures">
-                <div class="line-box"><label>National Line</label><input type="number" id="edit-arch-national" value="${d.national || ''}"></div>
-                <div class="line-box"><label>Iranian Line</label><input type="number" id="edit-arch-iranian" value="${d.iranian || ''}"></div>
+                <div class="line-box">
+                    <label>الخط الوطني (National Line)</label>
+                    <input type="number" id="edit-arch-national" value="${d.national || ''}" placeholder="-">
+                </div>
+                <div class="line-box">
+                    <label>الخط الإيراني (Iranian Line)</label>
+                    <input type="number" id="edit-arch-iranian" value="${d.iranian || ''}" placeholder="-">
+                </div>
             </div>
+
             <div>
                 <label>Solar A:</label>
                 <div class="status-buttons">
@@ -2521,10 +3433,11 @@ function enterArchiveEditMode() {
                     <button type="button" id="edit-arch-solarA-on" class="status-btn ${editArchiveSolarAState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('A', 'on')">بالعمل</button>
                 </div>
                 <div id="edit-arch-solarA-pressures" style="display:${editArchiveSolarAState === 'on' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; direction:ltr;">
-                    <input type="number" id="edit-arch-solarA-suc" value="${sucA}" placeholder="Suction">
-                    <input type="number" id="edit-arch-solarA-dis" value="${disA}" placeholder="Discharge">
+                    <input type="number" id="edit-arch-solarA-suc" value="${sucA}" placeholder="Suction" style="padding:7px; font-size:12px; text-align:center;">
+                    <input type="number" id="edit-arch-solarA-dis" value="${disA}" placeholder="Discharge" style="padding:7px; font-size:12px; text-align:center;">
                 </div>
             </div>
+
             <div>
                 <label>Solar B:</label>
                 <div class="status-buttons">
@@ -2532,19 +3445,33 @@ function enterArchiveEditMode() {
                     <button type="button" id="edit-arch-solarB-on" class="status-btn ${editArchiveSolarBState === 'on' ? 'active-on' : ''}" onclick="setEditArchiveSolar('B', 'on')">بالعمل</button>
                 </div>
                 <div id="edit-arch-solarB-pressures" style="display:${editArchiveSolarBState === 'on' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; direction:ltr;">
-                    <input type="number" id="edit-arch-solarB-suc" value="${sucB}" placeholder="Suction">
-                    <input type="number" id="edit-arch-solarB-dis" value="${disB}" placeholder="Discharge">
+                    <input type="number" id="edit-arch-solarB-suc" value="${sucB}" placeholder="Suction" style="padding:7px; font-size:12px; text-align:center;">
+                    <input type="number" id="edit-arch-solarB-dis" value="${disB}" placeholder="Discharge" style="padding:7px; font-size:12px; text-align:center;">
                 </div>
             </div>
-            <div><label>الملاحظات:</label><textarea id="edit-arch-notes" rows="2">${d.notes || ''}</textarea></div>
-            <div style="display:flex; flex-direction:column; gap:6px;">${rowsHtml}</div>
-            <div style="background:#f0fdf4; border:1px solid #22c55e; border-radius:10px; padding:10px; font-weight:900; color:#15803d;">
+
+            <div>
+                <label>الملاحظات:</label>
+                <textarea id="edit-arch-notes" rows="2" placeholder="اكتب ملاحظات الوردية...">${d.notes || ''}</textarea>
+            </div>
+
+            <div style="font-size:12.5px; font-weight:900; color:#0f172a; margin-top:4px;">قراءات الساعات (من اليسار إلى اليمين):</div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+                ${rowsHtml}
+            </div>
+
+            <div style="background:#f0fdf4; border:1px solid #22c55e; border-radius:10px; padding:10px; font-size:12.5px; font-weight:900; color:#15803d;">
                 <div>TOTAL: <span id="edit-arch-total-preview">${formatTotalWithUnit(d.total)}</span></div>
                 <div>MMSCF/DAY: <span id="edit-arch-m3day-preview">${resolveMmscfDisplayValue(d)}</span></div>
             </div>
-            <div style="display:flex; gap:8px;">
-                <button type="button" id="save-archive-edit-btn" onclick="saveArchiveRecordChanges()" style="flex:1; background:#16a34a; color:#fff; border:none; border-radius:10px; padding:11px; font-weight:900; cursor:pointer;">حفظ التعديلات</button>
-                <button type="button" onclick="cancelArchiveEditMode()" style="background:#e2e8f0; color:#1e293b; border:none; border-radius:10px; padding:11px 14px; font-weight:800; cursor:pointer;">إلغاء</button>
+
+            <div style="display:flex; gap:8px; margin-top:4px;">
+                <button type="button" id="save-archive-edit-btn" onclick="saveArchiveRecordChanges()" style="flex:1; background:#16a34a; color:#ffffff; border:none; border-radius:10px; padding:11px; font-size:13px; font-weight:900; cursor:pointer; font-family:'Cairo',sans-serif;">
+                    <i class="fa-solid fa-floppy-disk"></i> حفظ التعديلات
+                </button>
+                <button type="button" onclick="cancelArchiveEditMode()" style="background:#e2e8f0; color:#1e293b; border:none; border-radius:10px; padding:11px 14px; font-size:13px; font-weight:800; cursor:pointer; font-family:'Cairo',sans-serif;">
+                    إلغاء
+                </button>
             </div>
         </div>
     `;
@@ -2552,52 +3479,104 @@ function enterArchiveEditMode() {
 
 function cancelArchiveEditMode() {
     isEditingArchiveRecord = false;
-    if (activeArchiveRecordForPrint) renderArchiveReadOnlyView(activeArchiveRecordForPrint);
+    if (activeArchiveRecordForPrint) {
+        renderArchiveReadOnlyView(activeArchiveRecordForPrint);
+    }
 }
 
 async function saveArchiveRecordChanges() {
-    if (!hasAdminPanelAccess(currentEmployee)) return;
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ تعديل بيانات الوردية متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
     const d = activeArchiveRecordForPrint;
     if (!d) return;
-    const saveBtn = document.getElementById('save-archive-edit-btn');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ جاري الحفظ...'; }
 
-    const grids = hours.map((h, i) => document.getElementById(`edit_arch_grid_${i}`).value);
-    const strats = hours.map((h, i) => document.getElementById(`edit_arch_strat_${i}`).value);
-    const flows = hours.map((h, i) => document.getElementById(`edit_arch_flow_${i}`).value);
+    const saveBtn = document.getElementById('save-archive-edit-btn');
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '⏳ جاري الحفظ...';
+    }
+
+    const grids = hours.map((h, i) => {
+        const el = document.getElementById(`edit_arch_grid_${i}`);
+        return el ? el.value : '';
+    });
+    const strats = hours.map((h, i) => {
+        const el = document.getElementById(`edit_arch_strat_${i}`);
+        return el ? el.value : '';
+    });
+    const flows = hours.map((h, i) => {
+        const el = document.getElementById(`edit_arch_flow_${i}`);
+        return el ? el.value : '';
+    });
+
+    const nationalVal = document.getElementById('edit-arch-national') ? document.getElementById('edit-arch-national').value : '';
+    const iranianVal = document.getElementById('edit-arch-iranian') ? document.getElementById('edit-arch-iranian').value : '';
+    const sucAVal = document.getElementById('edit-arch-solarA-suc') ? document.getElementById('edit-arch-solarA-suc').value : '';
+    const disAVal = document.getElementById('edit-arch-solarA-dis') ? document.getElementById('edit-arch-solarA-dis').value : '';
+    const sucBVal = document.getElementById('edit-arch-solarB-suc') ? document.getElementById('edit-arch-solarB-suc').value : '';
+    const disBVal = document.getElementById('edit-arch-solarB-dis') ? document.getElementById('edit-arch-solarB-dis').value : '';
+    const notesVal = document.getElementById('edit-arch-notes') ? document.getElementById('edit-arch-notes').value : '';
+
     const totals = computeTotalsFromFlowsArray(flows);
+    const editorName = currentEmployee ? currentEmployee.name : 'الإدارة';
 
     const updatedRecord = {
-        ...d, grids, strats, flows,
+        ...d,
+        grids: grids,
+        strats: strats,
+        flows: flows,
         qutry: editArchiveQutryState,
-        national: document.getElementById('edit-arch-national').value,
-        iranian: document.getElementById('edit-arch-iranian').value,
-        solarA: { state: editArchiveSolarAState, suc: document.getElementById('edit-arch-solarA-suc').value, dis: document.getElementById('edit-arch-solarA-dis').value },
-        solarB: { state: editArchiveSolarBState, suc: document.getElementById('edit-arch-solarB-suc').value, dis: document.getElementById('edit-arch-solarB-dis').value },
-        notes: document.getElementById('edit-arch-notes').value,
-        total: totals.total, m3day: totals.m3day,
-        updatedBy: currentEmployee ? currentEmployee.name : 'الإدارة',
+        national: nationalVal,
+        iranian: iranianVal,
+        solarA: {
+            state: editArchiveSolarAState,
+            suc: sucAVal,
+            dis: disAVal
+        },
+        solarB: {
+            state: editArchiveSolarBState,
+            suc: sucBVal,
+            dis: disBVal
+        },
+        notes: notesVal,
+        total: totals.total,
+        m3day: totals.m3day,
+        updatedBy: editorName,
         updatedAt: new Date().toISOString()
     };
+
     const payloadToSave = { ...updatedRecord };
     delete payloadToSave.id;
 
     await ensureFirebaseSession();
     try {
-        if (d.id) await db.collection("shift_archive_gas").doc(d.id).set(payloadToSave, { merge: true });
-        else if (d.date) await upsertArchiveRecordByDate(payloadToSave);
+        if (d.id) {
+            await db.collection("shift_archive_gas").doc(d.id).set(payloadToSave, { merge: true });
+        } else if (d.date) {
+            await upsertArchiveRecordByDate(payloadToSave);
+        }
 
-        const idx = archiveRecordsCache.findIndex(item => (d.id && item.id === d.id) || (d.date && item.date === d.date));
-        if (idx !== -1) archiveRecordsCache[idx] = { ...archiveRecordsCache[idx], ...updatedRecord };
+        const cacheIdx = archiveRecordsCache.findIndex(item =>
+            (d.id && item.id === d.id) || (d.date && item.date === d.date)
+        );
+        if (cacheIdx !== -1) {
+            archiveRecordsCache[cacheIdx] = { ...archiveRecordsCache[cacheIdx], ...updatedRecord };
+        }
         renderArchiveSectionContent();
+
         activeArchiveRecordForPrint = updatedRecord;
         activeSheetRecordForExport = updatedRecord;
         isEditingArchiveRecord = false;
         renderArchiveReadOnlyView(updatedRecord);
-        alert('✅ تم حفظ التعديلات بنجاح.');
+        alert('✅ تم حفظ التعديلات على بيانات الوردية وتحديث المجاميع بنجاح.');
     } catch (err) {
         alert('❌ تعذر حفظ التعديلات: ' + err.message);
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'حفظ التعديلات'; }
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'حفظ التعديلات';
+        }
     }
 }
 
@@ -2606,8 +3585,12 @@ function showArchiveDetailModal(d) {
     isEditingArchiveRecord = false;
     document.getElementById('modal-date-title').textContent = `تفاصيل وردية تاريخ: ${d.date}`;
     renderArchiveReadOnlyView(d);
+
     const archivePrintBtn = document.getElementById('archive-print-sheet-btn');
-    if (archivePrintBtn) archivePrintBtn.onclick = () => openPrintableSheetForData(activeArchiveRecordForPrint);
+    if (archivePrintBtn) {
+        archivePrintBtn.onclick = () => openPrintableSheetForData(activeArchiveRecordForPrint);
+    }
+
     document.getElementById('archiveDetailModal').style.display = 'flex';
 }
 
