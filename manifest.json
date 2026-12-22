@@ -1,0 +1,25 @@
+{
+  "name": "قراءات الرميلة الشمالية - GTU",
+  "short_name": "GTU Readings",
+  "start_url": "/mtarakm/",
+  "scope": "/mtarakm/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/mtarakm/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/mtarakm/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
