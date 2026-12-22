@@ -2534,15 +2534,40 @@ function parseNumericMetric(val) {
 
 function normalizeToIsoDateStr(dateStr) {
     const raw = String(dateStr || '').trim();
-    let m = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    let m = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
     if (m) {
         return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
     }
-    m = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
     if (m) {
         return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
     }
     return '';
+}
+
+function syncNativeDatePicker(targetInputId, pickerEl) {
+    const target = document.getElementById(targetInputId);
+    if (target && pickerEl && pickerEl.value) {
+        target.value = pickerEl.value;
+    }
+}
+
+function openNativeDatePicker(pickerId) {
+    const picker = document.getElementById(pickerId);
+    const textInputId = pickerId === 'picker-range-from' ? 'custom-range-from' : 'custom-range-to';
+    const textInput = document.getElementById(textInputId);
+    if (!picker) return;
+
+    const normalized = textInput ? normalizeToIsoDateStr(textInput.value) : '';
+    if (normalized) {
+        picker.value = normalized;
+    }
+    if (typeof picker.showPicker === 'function') {
+        picker.showPicker();
+    } else {
+        picker.focus();
+        picker.click();
+    }
 }
 
 function extractMonthKeyFromDateStr(dateStr) {
@@ -2614,20 +2639,22 @@ function applyCustomDateRangeFilter() {
     const toVal = toInput ? toInput.value.trim() : '';
 
     if (!fromVal || !toVal) {
-        alert('⚠️ يرجى تحديد تاريخ البداية (من تاريخ) وتاريخ النهاية (إلى تاريخ).');
+        alert('⚠️ يرجى إدخال تاريخ البداية والنهاية بصيغة YYYY-MM-DD أو اختيارهما من التقويم.');
         return;
     }
 
     const fromIso = normalizeToIsoDateStr(fromVal);
     const toIso = normalizeToIsoDateStr(toVal);
     if (!fromIso || !toIso) {
-        alert('⚠️ صيغة التاريخ غير صحيحة. يرجى اختيار تاريخ صحيح.');
+        alert('⚠️ صيغة التاريخ غير صحيحة. يرجى إدخال التاريخ بصيغة YYYY-MM-DD أو اختياره من التقويم.');
         return;
     }
 
     customRangeFilter.active = true;
     customRangeFilter.fromDate = fromIso <= toIso ? fromIso : toIso;
     customRangeFilter.toDate = fromIso <= toIso ? toIso : fromIso;
+    if (fromInput) fromInput.value = customRangeFilter.fromDate;
+    if (toInput) toInput.value = customRangeFilter.toDate;
     renderArchiveSectionContent();
 }
 
@@ -2673,9 +2700,9 @@ function fallbackCopyText(text) {
 }
 
 function buildCustomRangeCalculatorElement() {
-    const defaultFrom = customRangeFilter.fromDate || '';
-    const defaultTo = customRangeFilter.toDate || '';
-    const isActive = customRangeFilter.active && defaultFrom && defaultTo;
+    const defaultFrom = normalizeToIsoDateStr(customRangeFilter.fromDate || '');
+    const defaultTo = normalizeToIsoDateStr(customRangeFilter.toDate || '');
+    const isActive = Boolean(customRangeFilter.active && defaultFrom && defaultTo);
 
     const box = document.createElement('div');
     box.style.cssText = 'background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:14px; padding:12px; margin-bottom:14px; text-align:right;';
@@ -2718,11 +2745,23 @@ function buildCustomRangeCalculatorElement() {
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <div>
                 <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">من تاريخ</label>
-                <input type="date" id="custom-range-from" value="${defaultFrom}" dir="ltr" lang="en-GB" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                <div style="position:relative; display:flex; align-items:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:9px; overflow:hidden;">
+                    <input type="text" id="custom-range-from" value="${defaultFrom}" placeholder="YYYY-MM-DD" inputmode="numeric" dir="ltr" style="width:100%; padding:8px 34px 8px 8px; border:none; outline:none; font-size:12px; font-weight:700; background:transparent; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                    <button type="button" onclick="openNativeDatePicker('picker-range-from')" title="اختيار من التقويم" style="position:absolute; right:6px; background:none; border:none; color:#475569; cursor:pointer; padding:4px;">
+                        <i class="fa-regular fa-calendar"></i>
+                    </button>
+                    <input type="date" id="picker-range-from" value="${defaultFrom}" onchange="syncNativeDatePicker('custom-range-from', this)" style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px;">
+                </div>
             </div>
             <div>
                 <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">إلى تاريخ</label>
-                <input type="date" id="custom-range-to" value="${defaultTo}" dir="ltr" lang="en-GB" style="width:100%; padding:8px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                <div style="position:relative; display:flex; align-items:center; background:#ffffff; border:1px solid #cbd5e1; border-radius:9px; overflow:hidden;">
+                    <input type="text" id="custom-range-to" value="${defaultTo}" placeholder="YYYY-MM-DD" inputmode="numeric" dir="ltr" style="width:100%; padding:8px 34px 8px 8px; border:none; outline:none; font-size:12px; font-weight:700; background:transparent; color:#0f172a; text-align:left; unicode-bidi:isolate;">
+                    <button type="button" onclick="openNativeDatePicker('picker-range-to')" title="اختيار من التقويم" style="position:absolute; right:6px; background:none; border:none; color:#475569; cursor:pointer; padding:4px;">
+                        <i class="fa-regular fa-calendar"></i>
+                    </button>
+                    <input type="date" id="picker-range-to" value="${defaultTo}" onchange="syncNativeDatePicker('custom-range-to', this)" style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px;">
+                </div>
             </div>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px;">
