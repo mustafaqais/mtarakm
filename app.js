@@ -1762,7 +1762,7 @@ async function handleRegister(e) {
     e.preventDefault();
     const name = document.getElementById('reg-name').value.trim();
     const title = document.getElementById('reg-title').value.trim();
-    const shiftGroup = Number(document.getElementById('reg-shift').value || 1);
+    const shiftGroup = 1;
     const phone = document.getElementById('reg-phone').value.trim();
     const pass = document.getElementById('reg-pass').value.trim();
     const fileInput = document.getElementById('reg-id-image');
