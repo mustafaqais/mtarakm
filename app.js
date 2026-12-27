@@ -15,6 +15,7 @@ const db = firebase.firestore();
 
 const FOUNDER_EMAIL = "Musqaqa009@gmail.com";
 const GTU_HEAD_ROLE = "مسؤول شعبة GTU";
+const MORNING_ADMIN_ROLE = "إداري صباحي";
 const SHIFT_ANCHOR_DATE_KEY = "2026-11-22";
 
 const WORKSITE_LAT = 30.569143;
@@ -25,7 +26,8 @@ const RESPONSIBILITY_ROLES = [
     "مسؤول شعبة GTU",
     "مسؤول وحدة الإنتاج",
     "مهندس نوبة",
-    "مسؤول نوبة"
+    "مسؤول نوبة",
+    "إداري صباحي"
 ];
 
 const BOX_KEYS = ["dateShift", "readings", "equipment", "results", "notes"];
@@ -183,8 +185,18 @@ function isGtuHeadUser(empObj = currentEmployee) {
     return String(empObj.responsibility || '').trim() === GTU_HEAD_ROLE;
 }
 
+function isMorningAdminUser(empObj = currentEmployee) {
+    if (!empObj) return false;
+    return String(empObj.responsibility || '').trim() === MORNING_ADMIN_ROLE;
+}
+
 function hasAdminPanelAccess(empObj = currentEmployee) {
     return isFounderUser(empObj) || isGtuHeadUser(empObj);
+}
+
+function isSiteMgmtStaff(empObj) {
+    if (!empObj) return false;
+    return empObj.isSiteMgmt === true || String(empObj.staffCategory || '').trim() === 'site-mgmt';
 }
 
 function normalizeBoxLayout(rawLayout) {
@@ -1147,11 +1159,11 @@ function applyAdminLabelsForCurrentUser() {
     if (isGtuHead && !isFounder) {
         if (cardTitle) cardTitle.textContent = 'صلاحيات مسؤول الشعبة';
         if (panelTitle) panelTitle.textContent = 'صلاحيات مسؤول الشعبة';
-        if (panelSub) panelSub.textContent = 'كافة الصلاحيات الإدارية: الموافقة، الحذف، نقل الكادر، المسؤوليات، ونقل رتبة مسؤول الشعبة';
+        if (panelSub) panelSub.textContent = 'كافة الصلاحيات الإدارية: الموافقة، الحذف، نقل الكادر، إدارة الموقع، المسؤوليات، ونقل رتبة مسؤول الشعبة';
     } else {
         if (cardTitle) cardTitle.textContent = 'إدارة حسابات الموظفين والموافقات';
         if (panelTitle) panelTitle.textContent = 'لوحة تحكم المؤسس';
-        if (panelSub) panelSub.textContent = 'إدارة طلبات الانضمام، كافة الموظفين، الوجبات الأربع، وكادر المحافظات';
+        if (panelSub) panelSub.textContent = 'إدارة طلبات الانضمام، كافة الموظفين، الوجبات الأربع، كادر المحافظات، وإدارة الموقع';
     }
 
     renderDashboardPinnedImageUI(currentPinnedHeaderImage);
@@ -1282,12 +1294,15 @@ function getDutyShiftNumberForDate(shiftDateKey) {
 function isUserAllowedToEnterReadings(shiftDateKey) {
     if (!currentEmployee) return false;
     if (isExemptFromGeoAndShiftLock()) return true;
+    // منع الإداري الصباحي من إدخال أو تعديل القراءات نهائياً (مشاهدة فقط) حتى داخل الموقع
+    if (isMorningAdminUser(currentEmployee)) return false;
     return geoStatusState === 'inside';
 }
 
 function applyDutyPermissionToTodayForm(shiftDateKey) {
     const exempt = isExemptFromGeoAndShiftLock();
     const isGov = isGovernorateStaff(currentEmployee);
+    const isMorningAdmin = !exempt && isMorningAdminUser(currentEmployee);
     const canEdit = isUserAllowedToEnterReadings(shiftDateKey);
 
     const appBody = document.getElementById('today-app-body');
@@ -1301,6 +1316,9 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
             const roleTag = isGtuHeadUser(currentEmployee) && !isFounderUser(currentEmployee) ? 'صلاحيات مسؤول الشعبة' : 'المؤسس';
             geoHeaderLabel.style.color = '#fcd34d';
             geoHeaderLabel.textContent = `صلاحية مفتوحة (${roleTag}) • بدون تقييد جغرافي`;
+        } else if (isMorningAdmin) {
+            geoHeaderLabel.style.color = '#fde68a';
+            geoHeaderLabel.textContent = 'صفة (إداري صباحي) • وضع المشاهدة فقط';
         } else if (geoStatusState === 'inside') {
             geoHeaderLabel.style.color = '#5eead4';
             geoHeaderLabel.textContent = isGov
@@ -1326,7 +1344,10 @@ function applyDutyPermissionToTodayForm(shiftDateKey) {
     if (banner) {
         banner.classList.toggle('show', !canEdit);
         if (!canEdit && bannerText) {
-            if (geoStatusState === 'outside') {
+            if (isMorningAdmin) {
+                bannerText.textContent = 'صفة (إداري صباحي) مخصصة للمشاهدة فقط — لا يُسمح بإدخال أو تعديل القراءات حتى داخل موقع العمل.';
+                if (retryBtn) retryBtn.style.display = 'none';
+            } else if (geoStatusState === 'outside') {
                 bannerText.textContent = `أنت خارج الرقعة الجغرافية لموقع العمل (المسافة الحالية: ${lastMeasuredDistanceMeters} متر، والحد المسموح: ${WORKSITE_RADIUS_METERS} متر). لا يمكنك إدخال أو تعديل القراءات إلا من داخل الموقع.`;
                 if (retryBtn) retryBtn.style.display = 'inline-flex';
             } else if (geoStatusState === 'checking') {
@@ -1820,6 +1841,7 @@ async function handleRegister(e) {
                 shiftGroup: shiftGroup,
                 staffCategory: 'shift',
                 isGovernorateStaff: false,
+                isSiteMgmt: false,
                 phone: phone,
                 password: pass,
                 idImage: compressedDataUrl,
@@ -1889,6 +1911,7 @@ function openEmployeeActionMenu(event, empId) {
     const isApproved = emp.status === 'approved';
     const isRejected = emp.status === 'rejected';
     const isGov = isGovernorateStaff(emp);
+    const isSiteMgmt = isSiteMgmtStaff(emp);
     const safeName = escapeJsString(emp.name);
 
     titleEl.innerHTML = `<i class="fa-solid fa-user-gear" style="color:#0d9488; margin-left:6px;"></i> خيارات: ${emp.name}`;
@@ -1900,6 +1923,11 @@ function openEmployeeActionMenu(event, empId) {
             ${!isGov ? `
                 <button type="button" class="emp-menu-item" style="color:#7e22ce;" onclick="closeEmployeeActionMenu(); quickMoveToGovernorateStaff('${emp.id}')">
                     <i class="fa-solid fa-map-location-dot"></i> نقل إلى كادر المحافظات
+                </button>
+            ` : ''}
+            ${!isSiteMgmt ? `
+                <button type="button" class="emp-menu-item" style="color:#0f766e;" onclick="closeEmployeeActionMenu(); quickMoveToSiteManagement('${emp.id}')">
+                    <i class="fa-solid fa-building-user"></i> نقل إلى إدارة الموقع
                 </button>
             ` : ''}
         ` : ''}
@@ -1976,27 +2004,31 @@ function updateFounderTabHeaderMeta() {
         },
         'all': {
             title: 'جميع الموظفين المعتمدين',
-            desc: 'كافة حسابات الموظفين المقبولين؛ يمكنك نقل أي موظف إلى وجبة معينة أو إلى كادر المحافظات أو إسناد/إزالة المسؤوليات.'
+            desc: 'كافة حسابات الموظفين المقبولين؛ يمكنك نقل أي موظف إلى وجبة معينة أو كادر المحافظات أو إدارة الموقع أو إسناد/إزالة المسؤوليات.'
         },
         'shift-1': {
             title: 'موظفو الوجبة الأولى (وجبة 1)',
-            desc: 'الموظفون الموزعون على الوجبة 1؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+            desc: 'الموظفون الموزعون على الوجبة 1؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات أو إدارة الموقع.'
         },
         'shift-2': {
             title: 'موظفو الوجبة الثانية (وجبة 2)',
-            desc: 'الموظفون الموزعون على الوجبة 2؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+            desc: 'الموظفون الموزعون على الوجبة 2؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات أو إدارة الموقع.'
         },
         'shift-3': {
             title: 'موظفو الوجبة الثالثة (وجبة 3)',
-            desc: 'الموظفون الموزعون على الوجبة 3؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+            desc: 'الموظفون الموزعون على الوجبة 3؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات أو إدارة الموقع.'
         },
         'shift-4': {
             title: 'موظفو الوجبة الرابعة (وجبة 4)',
-            desc: 'الموظفون الموزعون على الوجبة 4؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات.'
+            desc: 'الموظفون الموزعون على الوجبة 4؛ يمكنك نقل أي موظف إلى وجبة أخرى أو إلى كادر المحافظات أو إدارة الموقع.'
         },
         'gov-staff': {
             title: 'كادر المحافظات',
             desc: 'الموظفون ضمن كادر المحافظات؛ يُسمح لهم بإضافة أو تعديل القراءات فقط عندما يكونون داخل نطاق موقع العمل (800 متر).'
+        },
+        'site-mgmt': {
+            title: 'إدارة الموقع',
+            desc: 'الموظفون المنقولون يدوياً إلى إدارة الموقع مع الاحتفاظ بمسؤولياتهم الأصلية (مثل مسؤول شعبة GTU أو مسؤول وحدة الإنتاج أو إداري صباحي).'
         }
     };
 
@@ -2009,18 +2041,21 @@ function updateFounderTabCounts() {
     const pendingList = founderEmployeesCache.filter(u => u.status === 'pending');
     const approvedList = founderEmployeesCache.filter(u => u.status === 'approved');
     const govList = approvedList.filter(u => isGovernorateStaff(u));
+    const siteMgmtList = approvedList.filter(u => isSiteMgmtStaff(u));
 
     const cPending = document.getElementById('count-pending');
     const cAll = document.getElementById('count-all');
     const cGov = document.getElementById('count-gov-staff');
+    const cSiteMgmt = document.getElementById('count-site-mgmt');
     if (cPending) cPending.textContent = pendingList.length;
     if (cAll) cAll.textContent = approvedList.length;
     if (cGov) cGov.textContent = govList.length;
+    if (cSiteMgmt) cSiteMgmt.textContent = siteMgmtList.length;
 
     [1, 2, 3, 4].forEach(num => {
         const cShift = document.getElementById(`count-shift-${num}`);
         if (cShift) {
-            cShift.textContent = approvedList.filter(u => !isGovernorateStaff(u) && Number(u.shiftGroup || 1) === num).length;
+            cShift.textContent = approvedList.filter(u => !isGovernorateStaff(u) && !isSiteMgmtStaff(u) && Number(u.shiftGroup || 1) === num).length;
         }
     });
 }
@@ -2041,9 +2076,11 @@ function renderFounderEmployeesByActiveTab() {
         filteredUsers = approvedList;
     } else if (activeFounderTab === 'gov-staff') {
         filteredUsers = approvedList.filter(u => isGovernorateStaff(u));
+    } else if (activeFounderTab === 'site-mgmt') {
+        filteredUsers = approvedList.filter(u => isSiteMgmtStaff(u));
     } else if (activeFounderTab.startsWith('shift-')) {
         const targetShift = Number(activeFounderTab.replace('shift-', ''));
-        filteredUsers = approvedList.filter(u => !isGovernorateStaff(u) && Number(u.shiftGroup || 1) === targetShift);
+        filteredUsers = approvedList.filter(u => !isGovernorateStaff(u) && !isSiteMgmtStaff(u) && Number(u.shiftGroup || 1) === targetShift);
     }
 
     if (filteredUsers.length === 0) {
@@ -2054,7 +2091,8 @@ function renderFounderEmployeesByActiveTab() {
             'shift-2': 'لا يوجد موظفون مسجلون في الوجبة 2 حالياً.',
             'shift-3': 'لا يوجد موظفون مسجلون في الوجبة 3 حالياً.',
             'shift-4': 'لا يوجد موظفون مسجلون في الوجبة 4 حالياً.',
-            'gov-staff': 'لا يوجد موظفون ضمن كادر المحافظات حالياً.'
+            'gov-staff': 'لا يوجد موظفون ضمن كادر المحافظات حالياً.',
+            'site-mgmt': 'لا يوجد موظفون منقولون إلى إدارة الموقع حالياً.'
         };
         container.innerHTML = `
             <div style="text-align:center; padding: 34px 16px; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:16px; color:#64748b; font-size:13px; font-weight:700; font-family:'Cairo',sans-serif;">
@@ -2070,11 +2108,21 @@ function renderFounderEmployeesByActiveTab() {
         const isPending = u.status === 'pending';
         const isApproved = u.status === 'approved';
         const isGov = isGovernorateStaff(u);
+        const isSiteMgmt = isSiteMgmtStaff(u);
 
         const statusColor = isApproved ? '#15803d' : (isPending ? '#d97706' : '#dc2626');
         const statusLabel = isApproved ? 'مقبول ومفعل' : (isPending ? 'طلب جديد بانتظار القرار' : 'مرفوض');
-        const borderColor = isGov ? '#7e22ce' : (isApproved ? '#22c55e' : (isPending ? '#f59e0b' : '#ef4444'));
+        const borderColor = isSiteMgmt ? '#0f766e' : (isGov ? '#7e22ce' : (isApproved ? '#22c55e' : (isPending ? '#f59e0b' : '#ef4444')));
         const shiftNum = Number(u.shiftGroup || 1);
+
+        let categoryBadgeHtml = '';
+        if (isSiteMgmt) {
+            categoryBadgeHtml = `<span class="shift-tag" style="background:#ccfbf1; color:#0f766e;"><i class="fa-solid fa-building-user"></i> إدارة الموقع</span>`;
+        } else if (isGov) {
+            categoryBadgeHtml = `<span class="gov-tag"><i class="fa-solid fa-map-location-dot"></i> كادر المحافظات</span>`;
+        } else {
+            categoryBadgeHtml = `<span class="shift-tag"><i class="fa-solid fa-clock"></i> وجبة ${shiftNum}</span>`;
+        }
 
         container.innerHTML += `
             <div class="archive-card" style="border-right-color: ${borderColor}; cursor: default;">
@@ -2082,10 +2130,7 @@ function renderFounderEmployeesByActiveTab() {
                     <div>
                         <h4><i class="fa-solid fa-user-tie" style="color:${borderColor}; margin-left:6px;"></i> ${u.name}</h4>
                         <div>
-                            ${isGov
-                                ? `<span class="gov-tag"><i class="fa-solid fa-map-location-dot"></i> كادر المحافظات</span>`
-                                : `<span class="shift-tag"><i class="fa-solid fa-clock"></i> وجبة ${shiftNum}</span>`
-                            }
+                            ${categoryBadgeHtml}
                             ${u.responsibility ? `<span class="role-badge"><i class="fa-solid fa-award"></i> ${u.responsibility}</span>` : ''}
                         </div>
                     </div>
@@ -2145,17 +2190,23 @@ function openShiftGroupModal(empId) {
 
     selectedEmployeeForShift = emp;
     const isGov = isGovernorateStaff(emp);
+    const isSiteMgmt = isSiteMgmtStaff(emp);
     const currentShift = Number(emp.shiftGroup || 1);
-    document.getElementById('shift-emp-subtitle').textContent = isGov
-        ? `الموظف: ${emp.name} (الحالة الحالية: كادر المحافظات)`
-        : `الموظف: ${emp.name} (الوجبة الحالية: وجبة ${currentShift})`;
+
+    let statusText = `وجبة ${currentShift}`;
+    if (isSiteMgmt) statusText = 'إدارة الموقع';
+    else if (isGov) statusText = 'كادر المحافظات';
+
+    document.getElementById('shift-emp-subtitle').textContent = `الموظف: ${emp.name} (الحالة الحالية: ${statusText})`;
 
     [1, 2, 3, 4].forEach(num => {
         const btn = document.getElementById(`shift-opt-${num}`);
-        if (btn) btn.classList.toggle('selected', !isGov && currentShift === num);
+        if (btn) btn.classList.toggle('selected', !isGov && !isSiteMgmt && currentShift === num);
     });
     const govBtn = document.getElementById('shift-opt-gov');
-    if (govBtn) govBtn.classList.toggle('selected', isGov);
+    if (govBtn) govBtn.classList.toggle('selected', isGov && !isSiteMgmt);
+    const siteBtn = document.getElementById('shift-opt-site-mgmt');
+    if (siteBtn) siteBtn.classList.toggle('selected', isSiteMgmt);
 
     document.getElementById('shiftGroupModal').style.display = 'flex';
 }
@@ -2174,12 +2225,14 @@ async function assignEmployeeShiftGroup(shiftNum) {
     db.collection("employees_gas").doc(emp.id).update({
         shiftGroup: targetShift,
         staffCategory: 'shift',
-        isGovernorateStaff: false
+        isGovernorateStaff: false,
+        isSiteMgmt: false
     })
         .then(() => {
             emp.shiftGroup = targetShift;
             emp.staffCategory = 'shift';
             emp.isGovernorateStaff = false;
+            emp.isSiteMgmt = false;
             closeShiftGroupModal();
             renderFounderEmployeesByActiveTab();
         })
@@ -2193,11 +2246,13 @@ async function assignEmployeeToGovernorateStaff() {
     await ensureFirebaseSession();
     db.collection("employees_gas").doc(emp.id).update({
         staffCategory: 'governorate',
-        isGovernorateStaff: true
+        isGovernorateStaff: true,
+        isSiteMgmt: false
     })
         .then(() => {
             emp.staffCategory = 'governorate';
             emp.isGovernorateStaff = true;
+            emp.isSiteMgmt = false;
             closeShiftGroupModal();
             renderFounderEmployeesByActiveTab();
         })
@@ -2212,14 +2267,56 @@ async function quickMoveToGovernorateStaff(empId) {
     await ensureFirebaseSession();
     db.collection("employees_gas").doc(emp.id).update({
         staffCategory: 'governorate',
-        isGovernorateStaff: true
+        isGovernorateStaff: true,
+        isSiteMgmt: false
     })
         .then(() => {
             emp.staffCategory = 'governorate';
             emp.isGovernorateStaff = true;
+            emp.isSiteMgmt = false;
             renderFounderEmployeesByActiveTab();
         })
         .catch(err => alert('خطأ في النقل إلى كادر المحافظات: ' + err.message));
+}
+
+async function assignEmployeeToSiteManagement() {
+    if (!selectedEmployeeForShift) return;
+    const emp = selectedEmployeeForShift;
+
+    await ensureFirebaseSession();
+    db.collection("employees_gas").doc(emp.id).update({
+        staffCategory: 'site-mgmt',
+        isSiteMgmt: true,
+        isGovernorateStaff: false
+    })
+        .then(() => {
+            emp.staffCategory = 'site-mgmt';
+            emp.isSiteMgmt = true;
+            emp.isGovernorateStaff = false;
+            closeShiftGroupModal();
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في النقل إلى إدارة الموقع: ' + err.message));
+}
+
+async function quickMoveToSiteManagement(empId) {
+    closeEmployeeActionMenu();
+    const emp = founderEmployeesCache.find(e => e.id === empId);
+    if (!emp) return;
+
+    await ensureFirebaseSession();
+    db.collection("employees_gas").doc(emp.id).update({
+        staffCategory: 'site-mgmt',
+        isSiteMgmt: true,
+        isGovernorateStaff: false
+    })
+        .then(() => {
+            emp.staffCategory = 'site-mgmt';
+            emp.isSiteMgmt = true;
+            emp.isGovernorateStaff = false;
+            renderFounderEmployeesByActiveTab();
+        })
+        .catch(err => alert('خطأ في النقل إلى إدارة الموقع: ' + err.message));
 }
 
 function openResponsibilityModal(empId) {
