@@ -300,7 +300,7 @@
                 <button type="button" class="back-btn" onclick="switchTab('dashboard-section')"><i class="fa-solid fa-arrow-right"></i> الرئيسية</button>
                 <div class="header-icon" style="font-size: 32px;"><i class="fa-solid fa-crown" style="color:#f59e0b;"></i></div>
                 <h1 id="admin-panel-header-title">لوحة تحكم المؤسس</h1>
-                <p id="admin-panel-header-sub">إدارة طلبات الانضمام، كافة الموظفين، الوجبات الأربع، وكادر المحافظات</p>
+                <p id="admin-panel-header-sub">إدارة طلبات الانضمام، كافة الموظفين، الوجبات الأربع، كادر المحافظات، وإدارة الموقع</p>
             </div>
 
             <div class="founder-tabs-bar" id="founderTabsBar">
@@ -338,6 +338,11 @@
                     <i class="fa-solid fa-map-location-dot"></i>
                     <span>كادر المحافظات</span>
                     <span class="founder-tab-count" id="count-gov-staff">0</span>
+                </button>
+                <button type="button" class="founder-tab-btn" id="ftab-site-mgmt" onclick="selectFounderTab('site-mgmt', this)">
+                    <i class="fa-solid fa-building-user"></i>
+                    <span>إدارة الموقع</span>
+                    <span class="founder-tab-count" id="count-site-mgmt">0</span>
                 </button>
             </div>
 
@@ -485,7 +490,7 @@
         </div>
     </div>
 
-    <!-- نافذة تحديد وجبة الموظف أو نقله إلى كادر المحافظات -->
+    <!-- نافذة تحديد وجبة الموظف أو نقله إلى كادر المحافظات أو إدارة الموقع -->
     <div id="shiftGroupModal" class="modal-overlay">
         <div class="modal-body" style="max-width: 430px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
@@ -513,6 +518,10 @@
                 <button type="button" class="role-option-btn gov-opt" id="shift-opt-gov" onclick="assignEmployeeToGovernorateStaff()">
                     <span>كادر المحافظات (يتطلب التواجد داخل الموقع)</span>
                     <i class="fa-solid fa-map-location-dot"></i>
+                </button>
+                <button type="button" class="role-option-btn site-mgmt-opt" id="shift-opt-site-mgmt" onclick="assignEmployeeToSiteManagement()">
+                    <span>إدارة الموقع</span>
+                    <i class="fa-solid fa-building-user"></i>
                 </button>
             </div>
             <button type="button" class="btn-main" style="background: #334155; margin-top: 10px;" onclick="closeShiftGroupModal()">إغلاق</button>
@@ -545,6 +554,10 @@
                 <button type="button" class="role-option-btn" id="role-opt-4" onclick="assignEmployeeRole('مسؤول نوبة')">
                     <span>4. مسؤول نوبة</span>
                     <i class="fa-solid fa-clipboard-user"></i>
+                </button>
+                <button type="button" class="role-option-btn" id="role-opt-5" onclick="assignEmployeeRole('إداري صباحي')">
+                    <span>5. إداري صباحي</span>
+                    <i class="fa-solid fa-sun"></i>
                 </button>
             </div>
 
