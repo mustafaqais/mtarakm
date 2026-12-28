@@ -212,6 +212,18 @@ function normalizeBoxLayout(rawLayout) {
     return merged;
 }
 
+function refreshOpenSheetLayersIfAny() {
+    const editorModal = document.getElementById('boxLayoutEditorModal');
+    if (editorModal && editorModal.style.display === 'flex' && !activeDragBoxKey) {
+        renderEditorBoxesLayer();
+        updateFontStepperDisplay();
+    }
+    const printModal = document.getElementById('readingSheetPrintModal');
+    if (printModal && printModal.style.display === 'flex' && activeSheetRecordForExport) {
+        applyBoxesToPrintLayer(activeSheetRecordForExport);
+    }
+}
+
 function attachReadingSheetLayoutListener() {
     if (unsubscribeReadingSheetLayout) return;
     unsubscribeReadingSheetLayout = db.collection("app_settings_gas").doc("reading_sheet_layout")
@@ -221,11 +233,7 @@ function attachReadingSheetLayoutListener() {
             } else {
                 sheetBoxLayout = JSON.parse(JSON.stringify(DEFAULT_SHEET_BOX_LAYOUT));
             }
-            const editorModal = document.getElementById('boxLayoutEditorModal');
-            if (editorModal && editorModal.style.display === 'flex' && !activeDragBoxKey) {
-                renderEditorBoxesLayer();
-                updateFontStepperDisplay();
-            }
+            refreshOpenSheetLayersIfAny();
         }, (err) => {
             console.warn("Reading sheet layout listener note:", err.message);
         });
@@ -545,6 +553,25 @@ function buildFiveBoxesContent(recordData) {
     };
 }
 
+function applyBoxesToPrintLayer(targetRecord) {
+    const boxesLayer = document.getElementById('printable-sheet-boxes-layer');
+    if (!boxesLayer) return;
+    const boxHtmlMap = buildFiveBoxesContent(targetRecord);
+    boxesLayer.innerHTML = '';
+    BOX_KEYS.forEach(key => {
+        const cfg = sheetBoxLayout[key];
+        const boxEl = document.createElement('div');
+        const isLtrBox = (key === 'dateShift' || key === 'equipment' || key === 'results');
+        boxEl.className = `sheet-data-box ${isLtrBox ? 'ltr-box' : ''}`;
+        boxEl.dataset.boxKey = key;
+        boxEl.style.left = `${cfg.x}%`;
+        boxEl.style.top = `${cfg.y}%`;
+        boxEl.style.fontSize = `${cfg.fontSize}px`;
+        boxEl.innerHTML = boxHtmlMap[key];
+        boxesLayer.appendChild(boxEl);
+    });
+}
+
 function openBoxLayoutEditorModal() {
     if (!hasAdminPanelAccess(currentEmployee)) {
         alert('⚠️ تعديل البوكسات وحجم الخط متاح للمؤسس ومسؤول شعبة GTU فقط.');
@@ -670,27 +697,12 @@ function openPrintableSheetForData(recordData) {
     activeSheetRecordForExport = targetRecord;
 
     const bgImg = document.getElementById('printable-sheet-bg-img');
-    const boxesLayer = document.getElementById('printable-sheet-boxes-layer');
     const editLayoutBtn = document.getElementById('print-modal-edit-layout-btn');
 
     if (bgImg) bgImg.src = currentReadingSheetTemplateImage;
     if (editLayoutBtn) editLayoutBtn.style.display = hasAdminPanelAccess(currentEmployee) ? 'flex' : 'none';
 
-    const boxHtmlMap = buildFiveBoxesContent(targetRecord);
-    if (boxesLayer) {
-        boxesLayer.innerHTML = '';
-        BOX_KEYS.forEach(key => {
-            const cfg = sheetBoxLayout[key];
-            const boxEl = document.createElement('div');
-            const isLtrBox = (key === 'dateShift' || key === 'equipment' || key === 'results');
-            boxEl.className = `sheet-data-box ${isLtrBox ? 'ltr-box' : ''}`;
-            boxEl.style.left = `${cfg.x}%`;
-            boxEl.style.top = `${cfg.y}%`;
-            boxEl.style.fontSize = `${cfg.fontSize}px`;
-            boxEl.innerHTML = boxHtmlMap[key];
-            boxesLayer.appendChild(boxEl);
-        });
-    }
+    applyBoxesToPrintLayer(targetRecord);
 
     document.getElementById('readingSheetPrintModal').style.display = 'flex';
 }
@@ -752,6 +764,36 @@ function getReadingSheetReferenceDimensions(naturalWidth, naturalHeight) {
     return { baseW, baseH, exportScale: 2 };
 }
 
+function getEffectiveSheetLayoutForExport(stageEl) {
+    const layout = normalizeBoxLayout(sheetBoxLayout);
+    if (!stageEl) return layout;
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const printModal = document.getElementById('readingSheetPrintModal');
+    const isModalOpen = printModal && printModal.style.display === 'flex';
+    if (!isModalOpen || !stageRect.width || !stageRect.height) return layout;
+
+    const boxEls = stageEl.querySelectorAll('.sheet-data-box[data-box-key]');
+    boxEls.forEach(el => {
+        const key = el.dataset.boxKey;
+        if (!layout[key]) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            const xPct = ((r.left - stageRect.left) / stageRect.width) * 100;
+            const yPct = ((r.top - stageRect.top) / stageRect.height) * 100;
+            const computedFs = parseFloat(window.getComputedStyle(el).fontSize);
+            const refScale = 600 / stageRect.width;
+            layout[key].x = Number(xPct.toFixed(2));
+            layout[key].y = Number(yPct.toFixed(2));
+            if (!isNaN(computedFs) && computedFs > 0) {
+                layout[key].fontSize = Number((computedFs * refScale).toFixed(2));
+            }
+        }
+    });
+
+    return layout;
+}
+
 async function renderHighResReadingSheetBlob(recordData) {
     const d = recordData || activeSheetRecordForExport || collectCurrentFormData();
     const bgImg = await loadImageElement(currentReadingSheetTemplateImage);
@@ -759,6 +801,9 @@ async function renderHighResReadingSheetBlob(recordData) {
 
     const canvasW = Math.round(baseW * exportScale);
     const canvasH = Math.round(baseH * exportScale);
+
+    const stageEl = document.getElementById('reading-sheet-printable-stage');
+    const effLayout = getEffectiveSheetLayoutForExport(stageEl);
 
     const canvas = document.createElement('canvas');
     canvas.width = canvasW;
@@ -774,11 +819,12 @@ async function renderHighResReadingSheetBlob(recordData) {
     const flows = Array.isArray(d.flows) ? d.flows : [];
     const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
 
+    // 1. بوكس التاريخ
     {
-        const cfg = sheetBoxLayout.dateShift;
+        const cfg = effLayout.dateShift;
         const x = (cfg.x / 100) * canvasW;
         const y = (cfg.y / 100) * canvasH;
-        const fSize = Math.round((cfg.fontSize || 11) * exportScale);
+        const fSize = Math.round((cfg.fontSize || 11) * exportScale * 1.45);
         ctx.save();
         ctx.direction = 'ltr';
         ctx.textAlign = 'left';
@@ -789,24 +835,25 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    const eqCfg = sheetBoxLayout.equipment;
+    // 2. بوكس القراءات (الجدول)
+    const eqCfg = effLayout.equipment;
     const eqX = (eqCfg.x / 100) * canvasW;
     const eqY = (eqCfg.y / 100) * canvasH;
-    const eqFontSize = Math.round((eqCfg.fontSize || 10) * exportScale);
+    const eqFontSize = Math.round((eqCfg.fontSize || 10) * exportScale * 1.45);
     const eqBoxW = Math.max(Math.round(canvasW * 0.28), Math.min(Math.round(canvasW * 0.36), canvasW - eqX - pad * 2));
 
-    const rdCfg = sheetBoxLayout.readings;
+    const rdCfg = effLayout.readings;
     const rdX = (rdCfg.x / 100) * canvasW;
     const rdY = (rdCfg.y / 100) * canvasH;
-    const rdFontSize = Math.round((rdCfg.fontSize || 11) * exportScale);
+    const rdFontSize = Math.round((rdCfg.fontSize || 11) * exportScale * 1.45);
 
     {
         const maxWidthBeforeEq = (eqX > rdX + Math.round(canvasW * 0.35))
             ? (eqX - rdX - gap)
             : Math.round(canvasW * 0.54);
-        const tableW = Math.max(Math.round(canvasW * 0.36), Math.min(Math.round(canvasW * 0.54), maxWidthBeforeEq));
+        const tableW = Math.max(Math.round(canvasW * 0.38), Math.min(Math.round(canvasW * 0.56), maxWidthBeforeEq));
         const colW = tableW / 4;
-        const rowH = Math.round(rdFontSize * 1.95);
+        const rowH = Math.round(rdFontSize * 1.9);
 
         const drawRow = (rowIdx, cells, isHeader = false) => {
             const ry = rdY + rowIdx * rowH;
@@ -837,6 +884,7 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
+    // 3. الخطوط والسولارات
     {
         let x = eqX;
         let y = eqY;
@@ -924,11 +972,12 @@ async function renderHighResReadingSheetBlob(recordData) {
         drawSolarBlock('Solar B', d.solarB, solarBH);
     }
 
+    // 4. بوكس النتائج الحسابية
     {
-        const cfg = sheetBoxLayout.results;
+        const cfg = effLayout.results;
         const x = (cfg.x / 100) * canvasW;
         const y = (cfg.y / 100) * canvasH;
-        const fSize = Math.round((cfg.fontSize || 11.5) * exportScale);
+        const fSize = Math.round((cfg.fontSize || 11.5) * exportScale * 1.45);
         const lineH = Math.round(fSize * 1.38);
 
         ctx.save();
@@ -942,12 +991,14 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
+    // 5. بوكس الملاحظات (مطابق لموقع ومحاذاة المعاينة)
     {
-        const cfg = sheetBoxLayout.notes;
-        const x = (cfg.x / 100) * canvasW;
+        const cfg = effLayout.notes;
+        const anchorX = (cfg.x / 100) * canvasW;
         const y = (cfg.y / 100) * canvasH;
-        const fSize = Math.round((cfg.fontSize || 10.5) * exportScale);
-        const noteBoxW = Math.round(canvasW * 0.42);
+        const fSize = Math.round((cfg.fontSize || 10.5) * exportScale * 1.45);
+        const noteBoxW = Math.min(Math.round(canvasW * 0.42), Math.max(Math.round(canvasW * 0.24), canvasW - anchorX - pad * 2));
+        const rightEdgeX = anchorX + noteBoxW;
         const lineH = Math.round(fSize * 1.38);
 
         ctx.save();
@@ -956,13 +1007,13 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.textBaseline = 'top';
         ctx.font = `900 ${fSize}px 'Cairo', sans-serif`;
         ctx.fillStyle = '#0f172a';
-        ctx.fillText('الملاحظات:', x + noteBoxW - pad, y + pad);
+        ctx.fillText('الملاحظات:', rightEdgeX - pad, y + pad);
 
         ctx.font = `800 ${fSize}px 'Cairo', sans-serif`;
         ctx.fillStyle = '#1e293b';
         const lines = wrapCanvasLines(ctx, notesStr, noteBoxW - pad * 2);
         lines.forEach((lineText, idx) => {
-            ctx.fillText(lineText, x + noteBoxW - pad, y + pad + (idx + 1) * lineH);
+            ctx.fillText(lineText, rightEdgeX - pad, y + pad + (idx + 1) * lineH);
         });
         ctx.restore();
     }
