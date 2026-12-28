@@ -221,7 +221,8 @@ function attachReadingSheetLayoutListener() {
             } else {
                 sheetBoxLayout = JSON.parse(JSON.stringify(DEFAULT_SHEET_BOX_LAYOUT));
             }
-            if (document.getElementById('boxLayoutEditorModal').style.display === 'flex' && !activeDragBoxKey) {
+            const editorModal = document.getElementById('boxLayoutEditorModal');
+            if (editorModal && editorModal.style.display === 'flex' && !activeDragBoxKey) {
                 renderEditorBoxesLayer();
                 updateFontStepperDisplay();
             }
@@ -743,19 +744,21 @@ function wrapCanvasLines(ctx, text, maxWidth) {
     return lines;
 }
 
+function getReadingSheetReferenceDimensions(naturalWidth, naturalHeight) {
+    const safeW = naturalWidth > 0 ? naturalWidth : 1000;
+    const safeH = naturalHeight > 0 ? naturalHeight : 1414;
+    const baseW = 1000;
+    const baseH = Math.round((safeH / safeW) * baseW);
+    return { baseW, baseH, exportScale: 2 };
+}
+
 async function renderHighResReadingSheetBlob(recordData) {
     const d = recordData || activeSheetRecordForExport || collectCurrentFormData();
-    const stageEl = document.getElementById('reading-sheet-printable-stage');
-    const bgImgEl = document.getElementById('printable-sheet-bg-img');
-
     const bgImg = await loadImageElement(currentReadingSheetTemplateImage);
-    const stageRect = stageEl ? stageEl.getBoundingClientRect() : null;
-    const displayW = (stageRect && stageRect.width > 10) ? stageRect.width : (bgImgEl && bgImgEl.clientWidth > 10 ? bgImgEl.clientWidth : bgImg.naturalWidth);
-    const displayH = (stageRect && stageRect.height > 10) ? stageRect.height : (bgImgEl && bgImgEl.clientHeight > 10 ? bgImgEl.clientHeight : bgImg.naturalHeight);
+    const { baseW, baseH, exportScale } = getReadingSheetReferenceDimensions(bgImg.naturalWidth, bgImg.naturalHeight);
 
-    const exportScale = Math.max(2, (bgImg.naturalWidth || displayW) / Math.max(1, displayW));
-    const canvasW = Math.round(displayW * exportScale);
-    const canvasH = Math.round(displayH * exportScale);
+    const canvasW = Math.round(baseW * exportScale);
+    const canvasH = Math.round(baseH * exportScale);
 
     const canvas = document.createElement('canvas');
     canvas.width = canvasW;
@@ -1294,7 +1297,6 @@ function getDutyShiftNumberForDate(shiftDateKey) {
 function isUserAllowedToEnterReadings(shiftDateKey) {
     if (!currentEmployee) return false;
     if (isExemptFromGeoAndShiftLock()) return true;
-    // منع الإداري الصباحي من إدخال أو تعديل القراءات نهائياً (مشاهدة فقط) حتى داخل الموقع
     if (isMorningAdminUser(currentEmployee)) return false;
     return geoStatusState === 'inside';
 }
