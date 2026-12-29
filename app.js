@@ -138,6 +138,37 @@ function safeLocalStorageRemove(key) {
     }
 }
 
+function normalizePhoneKey(phone) {
+    return String(phone || '').replace(/\D+/g, '');
+}
+
+function dedupeEmployeesList(list) {
+    const rank = { approved: 3, pending: 2, rejected: 1 };
+    const map = new Map();
+
+    list.forEach((emp) => {
+        const key = normalizePhoneKey(emp.phone) || String(emp.name || '').trim().toLowerCase();
+        if (!key) {
+            map.set(emp.id, emp);
+            return;
+        }
+        const prev = map.get(key);
+        if (!prev) {
+            map.set(key, emp);
+            return;
+        }
+        const prevRank = rank[prev.status] || 0;
+        const currRank = rank[emp.status] || 0;
+        if (currRank > prevRank) {
+            map.set(key, emp);
+        } else if (currRank === prevRank && String(emp.createdAt || '') > String(prev.createdAt || '')) {
+            map.set(key, emp);
+        }
+    });
+
+    return Array.from(map.values());
+}
+
 document.addEventListener("click", function(e) {
     if (!e.target.closest(".menu-dropdown-container")) {
         const mainDrop = document.getElementById("dropdownMenu");
@@ -1853,6 +1884,12 @@ async function handleRegister(e) {
         return;
     }
 
+    const normalizedPhone = normalizePhoneKey(phone);
+    if (!normalizedPhone) {
+        alert('⚠️ يرجى إدخال رقم هاتف صحيح.');
+        return;
+    }
+
     const file = fileInput.files[0];
     if (!file) {
         alert('⚠️ يرجى إرفاق صورة الهوية!');
@@ -1863,6 +1900,29 @@ async function handleRegister(e) {
     submitBtn.textContent = '⏳ جاري إرسال الطلب...';
 
     await ensureFirebaseSession();
+
+    const empDocRef = db.collection("employees_gas").doc(normalizedPhone);
+    try {
+        const existingDoc = await empDocRef.get();
+        if (existingDoc.exists) {
+            const st = (existingDoc.data() || {}).status;
+            if (st === 'approved') {
+                alert('⚠️ هذا الرقم مسجل ومعتمد مسبقاً، يمكنك تسجيل الدخول مباشرة.');
+            } else if (st === 'pending') {
+                alert('⏳ طلبك مسجل مسبقاً وقيد المراجعة حالياً.');
+            } else {
+                alert('⚠️ هذا الرقم مسجل مسبقاً في النظام.');
+            }
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'إرسال طلب الانضمام';
+            return;
+        }
+    } catch (checkErr) {
+        alert('❌ خطأ في التحقق من رقم الهاتف: ' + checkErr.message);
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'إرسال طلب الانضمام';
+        return;
+    }
 
     const reader = new FileReader();
     reader.onload = function(event) {
@@ -1895,7 +1955,7 @@ async function handleRegister(e) {
                 staffCategory: 'shift',
                 isGovernorateStaff: false,
                 isSiteMgmt: false,
-                phone: phone,
+                phone: normalizedPhone,
                 password: pass,
                 idImage: compressedDataUrl,
                 responsibility: '',
@@ -1903,7 +1963,7 @@ async function handleRegister(e) {
                 createdAt: new Date().toISOString()
             };
 
-            db.collection("employees_gas").add(newEmployee)
+            empDocRef.set(newEmployee)
                 .then(() => {
                     document.getElementById('register-form-box').style.display = 'none';
                     document.getElementById('register-success-box').style.display = 'flex';
@@ -2219,6 +2279,7 @@ async function refreshFounderData() {
             founderEmployeesCache.push({ id: doc.id, shiftGroup: Number(u.shiftGroup || 1), ...u });
         });
 
+        founderEmployeesCache = dedupeEmployeesList(founderEmployeesCache);
         renderFounderEmployeesByActiveTab();
     } catch (err) {
         container.innerHTML = `<p style="text-align: center; color: #ef4444;">خطأ في جلب السجلات: ${err.message}</p>`;
