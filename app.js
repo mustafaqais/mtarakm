@@ -85,6 +85,7 @@ let activeWatchedDateKey = null;
 let isApplyingRemoteUpdate = false;
 let saveDebounceTimer = null;
 let isAutoArchivingInProgress = false;
+let instantWriteQueue = Promise.resolve();
 
 let geoWatchId = null;
 let geoStatusState = 'checking';
@@ -194,6 +195,27 @@ document.addEventListener("pointermove", function(e) {
 
 document.addEventListener("pointerup", function() {
     activeDragBoxKey = null;
+});
+
+function flushOnPageLeave() {
+    if (!isApplyingRemoteUpdate && !isAutoArchivingInProgress) {
+        const dateKey = getActiveShiftDateKey();
+        if (isUserAllowedToEnterReadings(dateKey)) {
+            const data = collectCurrentFormData();
+            safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(data));
+            flushLiveShiftToFirestore(dateKey, data);
+        }
+    }
+}
+
+document.addEventListener("visibilitychange", function() {
+    if (document.visibilityState === 'hidden') {
+        flushOnPageLeave();
+    }
+});
+
+window.addEventListener("pagehide", function() {
+    flushOnPageLeave();
 });
 
 async function ensureFirebaseSession() {
@@ -1479,22 +1501,92 @@ function hasAnyShiftEntry(data) {
     return hasGrids || hasStrats || hasFlows || hasLines || hasSolar || hasQutry || hasNotes;
 }
 
+function mergeArraysKeepNonEmpty(primaryArr, secondaryArr, length = hours.length) {
+    const out = [];
+    for (let i = 0; i < length; i++) {
+        const pVal = primaryArr && primaryArr[i] !== undefined ? String(primaryArr[i]).trim() : '';
+        const sVal = secondaryArr && secondaryArr[i] !== undefined ? String(secondaryArr[i]).trim() : '';
+        out.push(pVal !== '' ? pVal : sVal);
+    }
+    return out;
+}
+
+function normalizeShiftRecordBeforeSave(recordData, existingData = null) {
+    const base = existingData ? { ...existingData } : {};
+    const incoming = recordData ? { ...recordData } : {};
+    const dateKey = String(incoming.date || base.date || '').trim();
+
+    const grids = mergeArraysKeepNonEmpty(incoming.grids, base.grids);
+    const strats = mergeArraysKeepNonEmpty(incoming.strats, base.strats);
+    const flows = mergeArraysKeepNonEmpty(incoming.flows, base.flows);
+
+    const computed = computeTotalsFromFlowsArray(flows);
+    const total = computed.total !== '-' ? computed.total : (incoming.total || base.total || '-');
+    const m3day = computed.m3day !== '-' ? computed.m3day : (incoming.m3day || base.m3day || '-');
+
+    const solarA = {
+        state: incoming.solarA?.state || base.solarA?.state || 'off',
+        suc: (incoming.solarA?.suc && String(incoming.solarA.suc).trim() !== '') ? incoming.solarA.suc : (base.solarA?.suc || ''),
+        dis: (incoming.solarA?.dis && String(incoming.solarA.dis).trim() !== '') ? incoming.solarA.dis : (base.solarA?.dis || '')
+    };
+    const solarB = {
+        state: incoming.solarB?.state || base.solarB?.state || 'off',
+        suc: (incoming.solarB?.suc && String(incoming.solarB.suc).trim() !== '') ? incoming.solarB.suc : (base.solarB?.suc || ''),
+        dis: (incoming.solarB?.dis && String(incoming.solarB.dis).trim() !== '') ? incoming.solarB.dis : (base.solarB?.dis || '')
+    };
+
+    return {
+        ...base,
+        ...incoming,
+        date: dateKey,
+        grids,
+        strats,
+        flows,
+        qutry: incoming.qutry || base.qutry || 'off',
+        national: (incoming.national && String(incoming.national).trim() !== '') ? incoming.national : (base.national || ''),
+        iranian: (incoming.iranian && String(incoming.iranian).trim() !== '') ? incoming.iranian : (base.iranian || ''),
+        solarA,
+        solarB,
+        notes: (incoming.notes && String(incoming.notes).trim() !== '') ? incoming.notes : (base.notes || ''),
+        total,
+        m3day
+    };
+}
+
+function enqueueInstantFirestoreWrite(taskFn) {
+    instantWriteQueue = instantWriteQueue
+        .then(() => taskFn())
+        .catch((err) => console.warn("Instant write note:", err && err.message ? err.message : err));
+    return instantWriteQueue;
+}
+
 async function upsertArchiveRecordByDate(recordData) {
     if (!recordData || !recordData.date) return;
     await ensureFirebaseSession();
-    const existingSnap = await db.collection("shift_archive_gas")
-        .where("date", "==", recordData.date)
-        .get();
 
-    if (!existingSnap.empty) {
-        const batch = db.batch();
-        existingSnap.forEach(doc => {
-            batch.set(doc.ref, recordData, { merge: true });
+    const dateKey = String(recordData.date).trim();
+    const docRef = db.collection("shift_archive_gas").doc(dateKey);
+    const existingSnap = await docRef.get().catch(() => null);
+
+    let mergedRecord = normalizeShiftRecordBeforeSave(
+        recordData,
+        existingSnap && existingSnap.exists ? existingSnap.data() : null
+    );
+
+    const legacySnap = await db.collection("shift_archive_gas")
+        .where("date", "==", dateKey)
+        .get()
+        .catch(() => null);
+
+    if (legacySnap && !legacySnap.empty) {
+        legacySnap.forEach(doc => {
+            if (doc.id !== dateKey) {
+                mergedRecord = normalizeShiftRecordBeforeSave(mergedRecord, doc.data());
+            }
         });
-        await batch.commit();
-    } else {
-        await db.collection("shift_archive_gas").add(recordData);
     }
+
+    await docRef.set(mergedRecord, { merge: true });
 }
 
 async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = null) {
@@ -1505,17 +1597,15 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
     try {
         shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get({ source: 'server' });
     } catch (e) {
-        shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get();
+        shiftDocSnap = await db.collection("active_shift_gas").doc(shiftKeyToArchive).get().catch(() => null);
     }
 
-    let dataToArchive = null;
-    if (shiftDocSnap && shiftDocSnap.exists) {
-        dataToArchive = { ...shiftDocSnap.data(), date: shiftKeyToArchive };
-    } else if (fallbackLocalData) {
-        dataToArchive = { ...fallbackLocalData, date: shiftKeyToArchive };
-    }
+    const remoteData = (shiftDocSnap && shiftDocSnap.exists) ? { ...shiftDocSnap.data(), date: shiftKeyToArchive } : null;
+    const localData = fallbackLocalData ? { ...fallbackLocalData, date: shiftKeyToArchive } : null;
 
-    if (dataToArchive && hasAnyShiftEntry(dataToArchive)) {
+    const dataToArchive = normalizeShiftRecordBeforeSave(remoteData || {}, localData || {});
+
+    if (hasAnyShiftEntry(dataToArchive)) {
         dataToArchive.archivedAt = new Date().toISOString();
         if (!dataToArchive.recordedBy) {
             dataToArchive.recordedBy = dataToArchive.updatedBy || (currentEmployee ? currentEmployee.name : 'تلقائي');
@@ -2608,9 +2698,9 @@ hours.forEach((hour, index) => {
     row.id = `row_item_${index}`;
     row.innerHTML = `
         <div class="time-label">${hour}</div>
-        <input type="number" id="grid_${index}" placeholder="Grid" oninput="autoSaveToday()">
-        <input type="number" id="strat_${index}" placeholder="Strat" oninput="autoSaveToday()">
-        <input type="number" id="flow_${index}" placeholder="Flow" oninput="checkValue(${index}); autoSaveToday();">
+        <input type="number" id="grid_${index}" placeholder="Grid" oninput="autoSaveToday()" onchange="autoSaveToday(true)" onblur="autoSaveToday(true)">
+        <input type="number" id="strat_${index}" placeholder="Strat" oninput="autoSaveToday()" onchange="autoSaveToday(true)" onblur="autoSaveToday(true)">
+        <input type="number" id="flow_${index}" placeholder="Flow" oninput="checkValue(${index}); autoSaveToday();" onchange="checkValue(${index}); autoSaveToday(true);" onblur="checkValue(${index}); autoSaveToday(true);">
     `;
     container.appendChild(row);
 });
@@ -2621,7 +2711,7 @@ function setQutryStatus(status, shouldSave = true) {
     qutryState = status;
     document.getElementById('qutry_off').className = status === 'off' ? 'status-btn active-off' : 'status-btn';
     document.getElementById('qutry_on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
-    if (shouldSave) autoSaveToday();
+    if (shouldSave) autoSaveToday(true);
 }
 
 function setSolarStatus(solar, status, shouldSave = true) {
@@ -2638,7 +2728,7 @@ function setSolarStatus(solar, status, shouldSave = true) {
         document.getElementById('solarB_on').className = status === 'on' ? 'status-btn active-on' : 'status-btn';
         document.getElementById('solarB_pressures').className = status === 'on' ? 'pressures-row show' : 'pressures-row';
     }
-    if (shouldSave) autoSaveToday();
+    if (shouldSave) autoSaveToday(true);
 }
 
 function checkValue(index) {
@@ -2706,15 +2796,28 @@ function collectCurrentFormData() {
 }
 
 async function flushLiveShiftToFirestore(dateKey, data) {
-    await ensureFirebaseSession();
-    try {
-        await db.collection("active_shift_gas").doc(dateKey).set(data, { merge: true });
-    } catch (err) {
-        console.warn("Live sync save warning:", err.message);
-    }
+    if (!dateKey || !data) return;
+    return enqueueInstantFirestoreWrite(async () => {
+        await ensureFirebaseSession();
+        const activeRef = db.collection("active_shift_gas").doc(dateKey);
+        const snap = await activeRef.get().catch(() => null);
+        const merged = normalizeShiftRecordBeforeSave(
+            { ...data, date: dateKey },
+            snap && snap.exists ? snap.data() : null
+        );
+        await activeRef.set(merged, { merge: true });
+
+        // مزامنة لحظية فورية مع سجل الأرشيف لنفس اليوم بدون مسح أي ساعة ممتلئة
+        if (hasAnyShiftEntry(merged)) {
+            await upsertArchiveRecordByDate({
+                ...merged,
+                liveSyncedAt: new Date().toISOString()
+            });
+        }
+    });
 }
 
-function autoSaveToday() {
+function autoSaveToday(immediate = false) {
     if (isApplyingRemoteUpdate || isAutoArchivingInProgress) return;
     const dateKey = getActiveShiftDateKey();
     if (!isUserAllowedToEnterReadings(dateKey)) return;
@@ -2723,10 +2826,18 @@ function autoSaveToday() {
     safeLocalStorageSet('shift_data_gas_' + dateKey, JSON.stringify(data));
     attachLiveShiftListener(dateKey);
 
-    if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
-    saveDebounceTimer = setTimeout(() => {
+    if (saveDebounceTimer) {
+        clearTimeout(saveDebounceTimer);
+        saveDebounceTimer = null;
+    }
+
+    if (immediate) {
         flushLiveShiftToFirestore(dateKey, data);
-    }, 40);
+    } else {
+        saveDebounceTimer = setTimeout(() => {
+            flushLiveShiftToFirestore(dateKey, collectCurrentFormData());
+        }, 0);
+    }
 }
 
 function applyShiftDataToUI(data, forceSyncFocused = false) {
@@ -2824,7 +2935,7 @@ function resetFormInputsOnly(shouldSave = false) {
     setSolarStatus('B', 'off', false);
     calculate();
     isApplyingRemoteUpdate = false;
-    if (shouldSave) autoSaveToday();
+    if (shouldSave) autoSaveToday(true);
 }
 
 function parseNumericMetric(val) {
@@ -3763,10 +3874,10 @@ async function saveArchiveRecordChanges() {
 
     await ensureFirebaseSession();
     try {
-        if (d.id) {
-            await db.collection("shift_archive_gas").doc(d.id).set(payloadToSave, { merge: true });
-        } else if (d.date) {
+        if (d.date) {
             await upsertArchiveRecordByDate(payloadToSave);
+        } else if (d.id) {
+            await db.collection("shift_archive_gas").doc(d.id).set(payloadToSave, { merge: true });
         }
 
         const cacheIdx = archiveRecordsCache.findIndex(item =>
