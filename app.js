@@ -536,6 +536,53 @@ function resolveMmscfDisplayValue(recordData) {
     return formatMmscfWithUnit(recordData.m3day);
 }
 
+/* ===================================================
+   التحقق الإلزامي قبل المشاركة على الواتساب
+   =================================================== */
+function isFilledValue(val) {
+    if (val === undefined || val === null) return false;
+    const str = String(val).trim();
+    return str !== '' && str !== '-';
+}
+
+function validateRecordForWhatsAppShare(recordData) {
+    const d = recordData || collectCurrentFormData();
+    const missingFields = [];
+
+    if (!isFilledValue(d.national)) {
+        missingFields.push('الخط الوطني (National Line)');
+    }
+    if (!isFilledValue(d.iranian)) {
+        missingFields.push('الخط الإيراني (Iranian Line)');
+    }
+
+    const flows = Array.isArray(d.flows) ? d.flows : [];
+    const missingFlowHours = [];
+    hours.forEach((h, i) => {
+        if (!isFilledValue(flows[i])) {
+            missingFlowHours.push(h);
+        }
+    });
+    if (missingFlowHours.length > 0) {
+        missingFields.push(`قراءات Flow للساعات: ${missingFlowHours.join('، ')}`);
+    }
+
+    if (d.solarA && d.solarA.state === 'on') {
+        if (!isFilledValue(d.solarA.suc)) missingFields.push('ضغط السحب (Suction) لـ Solar A');
+        if (!isFilledValue(d.solarA.dis)) missingFields.push('ضغط الدفع (Discharge) لـ Solar A');
+    }
+
+    if (d.solarB && d.solarB.state === 'on') {
+        if (!isFilledValue(d.solarB.suc)) missingFields.push('ضغط السحب (Suction) لـ Solar B');
+        if (!isFilledValue(d.solarB.dis)) missingFields.push('ضغط الدفع (Discharge) لـ Solar B');
+    }
+
+    return {
+        isValid: missingFields.length === 0,
+        missingFields
+    };
+}
+
 function buildFiveBoxesContent(recordData) {
     const d = recordData || collectCurrentFormData();
     const grids = Array.isArray(d.grids) ? d.grids : [];
@@ -758,6 +805,14 @@ function openPrintableSheetForData(recordData) {
     applyBoxesToPrintLayer(targetRecord);
 
     document.getElementById('readingSheetPrintModal').style.display = 'flex';
+
+    const validation = validateRecordForWhatsAppShare(targetRecord);
+    if (!validation.isValid) {
+        alert(
+            '⚠️ تنبيه: توجد حقول ناقصة في هذه الورقة ولن يُسمح بمشاركتها على الواتساب حتى إكمالها:\n\n• ' +
+            validation.missingFields.join('\n• ')
+        );
+    }
 }
 
 function closeReadingSheetPrintModal() {
@@ -1077,13 +1132,22 @@ async function shareReadingSheetViaWhatsApp() {
         return;
     }
 
+    const record = activeSheetRecordForExport || collectCurrentFormData();
+    const validation = validateRecordForWhatsAppShare(record);
+    if (!validation.isValid) {
+        alert(
+            '❌ لا يمكن المشاركة على الواتساب قبل إكمال الحقول الإجبارية الناقصة:\n\n• ' +
+            validation.missingFields.join('\n• ')
+        );
+        return;
+    }
+
     const btn = document.getElementById('share-whatsapp-sheet-btn');
     const label = document.getElementById('share-whatsapp-sheet-label');
     if (btn) btn.disabled = true;
     if (label) label.textContent = 'جاري تحويلها إلى صورة...';
 
     try {
-        const record = activeSheetRecordForExport || collectCurrentFormData();
         const blob = await renderHighResReadingSheetBlob(record);
 
         if (!blob) throw new Error('تعذر إنشاء ملف الصورة.');
