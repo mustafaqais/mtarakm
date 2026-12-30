@@ -556,28 +556,6 @@ function validateRecordForWhatsAppShare(recordData) {
         missingFields.push('الخط الإيراني (Iranian Line)');
     }
 
-    const grids = Array.isArray(d.grids) ? d.grids : [];
-    const missingGridHours = [];
-    hours.forEach((h, i) => {
-        if (!isFilledValue(grids[i])) {
-            missingGridHours.push(h);
-        }
-    });
-    if (missingGridHours.length > 0) {
-        missingFields.push(`ضغط الشبكة (Grid) للساعات: ${missingGridHours.join('، ')}`);
-    }
-
-    const strats = Array.isArray(d.strats) ? d.strats : [];
-    const missingStratHours = [];
-    hours.forEach((h, i) => {
-        if (!isFilledValue(strats[i])) {
-            missingStratHours.push(h);
-        }
-    });
-    if (missingStratHours.length > 0) {
-        missingFields.push(`ضغط الستراتيجي (Strat) للساعات: ${missingStratHours.join('، ')}`);
-    }
-
     const flows = Array.isArray(d.flows) ? d.flows : [];
     const missingFlowHours = [];
     hours.forEach((h, i) => {
