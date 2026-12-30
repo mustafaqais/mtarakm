@@ -557,31 +557,34 @@ function validateRecordForWhatsAppShare(recordData) {
     }
 
     const grids = Array.isArray(d.grids) ? d.grids : [];
-    const strats = Array.isArray(d.strats) ? d.strats : [];
-    const flows = Array.isArray(d.flows) ? d.flows : [];
-
     const missingGridHours = [];
-    const missingStratHours = [];
-    const missingFlowHours = [];
-
     hours.forEach((h, i) => {
         if (!isFilledValue(grids[i])) {
             missingGridHours.push(h);
         }
+    });
+    if (missingGridHours.length > 0) {
+        missingFields.push(`ضغط الشبكة (Grid) للساعات: ${missingGridHours.join('، ')}`);
+    }
+
+    const strats = Array.isArray(d.strats) ? d.strats : [];
+    const missingStratHours = [];
+    hours.forEach((h, i) => {
         if (!isFilledValue(strats[i])) {
             missingStratHours.push(h);
         }
+    });
+    if (missingStratHours.length > 0) {
+        missingFields.push(`ضغط الستراتيجي (Strat) للساعات: ${missingStratHours.join('، ')}`);
+    }
+
+    const flows = Array.isArray(d.flows) ? d.flows : [];
+    const missingFlowHours = [];
+    hours.forEach((h, i) => {
         if (!isFilledValue(flows[i])) {
             missingFlowHours.push(h);
         }
     });
-
-    if (missingGridHours.length > 0) {
-        missingFields.push(`ضغط الشبكة (Grid) للساعات: ${missingGridHours.join('، ')}`);
-    }
-    if (missingStratHours.length > 0) {
-        missingFields.push(`ضغط الستراتيجي (Strat) للساعات: ${missingStratHours.join('، ')}`);
-    }
     if (missingFlowHours.length > 0) {
         missingFields.push(`قراءات Flow للساعات: ${missingFlowHours.join('، ')}`);
     }
@@ -1577,16 +1580,6 @@ function hasAnyShiftEntry(data) {
     const hasQutry = data.qutry === 'on';
     const hasNotes = Boolean(data.notes && String(data.notes).trim() !== '');
     return hasGrids || hasStrats || hasFlows || hasLines || hasSolar || hasQutry || hasNotes;
-}
-
-function hasRealArchiveData(rec) {
-    if (!rec) return false;
-    const totalNum = parseNumericMetric(rec.total);
-    const mmscfNum = parseNumericMetric(resolveMmscfDisplayValue(rec));
-    const hasFlows = Array.isArray(rec.flows) && rec.flows.some(v => isFilledValue(v));
-    const hasGrids = Array.isArray(rec.grids) && rec.grids.some(v => isFilledValue(v));
-    const hasStrats = Array.isArray(rec.strats) && rec.strats.some(v => isFilledValue(v));
-    return (totalNum !== null && totalNum > 0) || (mmscfNum !== null && mmscfNum > 0) || hasFlows || hasGrids || hasStrats;
 }
 
 function mergeArraysKeepNonEmpty(primaryArr, secondaryArr, length = hours.length) {
@@ -2894,8 +2887,13 @@ async function flushLiveShiftToFirestore(dateKey, data) {
             snap && snap.exists ? snap.data() : null
         );
         await activeRef.set(merged, { merge: true });
-        // ملاحظة: لا نكتب الوردية النشطة في shift_archive_gas أثناء المزامنة اللحظية
-        // حتى لا تظهر وردية قيد الإدخال داخل الأرشيف قبل موعد الأرشفة الفعلي.
+
+        if (hasAnyShiftEntry(merged) && merged.total && merged.total !== '-') {
+            await upsertArchiveRecordByDate({
+                ...merged,
+                liveSyncedAt: new Date().toISOString()
+            });
+        }
     });
 }
 
@@ -3485,29 +3483,9 @@ async function cleanupDuplicateArchiveDocsOnce(records) {
     safeLocalStorageSet('archive_dedup_done_v1', '1');
 }
 
-async function cleanupEmptyActiveShiftFromArchiveOnce(activeDateKey, records) {
-    if (!hasAdminPanelAccess(currentEmployee) || !activeDateKey) return;
-    const flagKey = 'archive_clean_active_empty_' + activeDateKey;
-    if (safeLocalStorageGet(flagKey) === '1') return;
-
-    const matchingEmpty = records.filter(r =>
-        (normalizeToIsoDateStr(r.date) || r.id) === activeDateKey && !hasRealArchiveData(r)
-    );
-    if (matchingEmpty.length === 0) return;
-
-    const batch = db.batch();
-    matchingEmpty.forEach(r => {
-        const docId = r.id || activeDateKey;
-        batch.delete(db.collection("shift_archive_gas").doc(docId));
-    });
-    await batch.commit().catch(err => console.warn("Clean active empty note:", err.message));
-    safeLocalStorageSet(flagKey, '1');
-}
-
 async function openArchiveSection() {
     await checkAndRunAutoArchiveAt630();
     selectedCompletedMonthKey = null;
-    const activeDateKey = getActiveShiftDateKey();
     const toolbar = document.getElementById('archive-admin-toolbar');
     if (toolbar) toolbar.style.display = hasAdminPanelAccess(currentEmployee) ? 'block' : 'none';
 
@@ -3523,15 +3501,10 @@ async function openArchiveSection() {
             });
 
             await cleanupDuplicateArchiveDocsOnce(rawList);
-            await cleanupEmptyActiveShiftFromArchiveOnce(activeDateKey, rawList);
 
             const byDate = new Map();
             rawList.forEach(rec => {
                 const key = normalizeToIsoDateStr(rec.date) || rec.id;
-                // استبعاد الوردية النشطة الفارغة/غير المكتملة من الأرشيف
-                if (key === activeDateKey && !hasRealArchiveData(rec)) {
-                    return;
-                }
                 if (!byDate.has(key)) {
                     byDate.set(key, { ...rec, date: key });
                 } else {
