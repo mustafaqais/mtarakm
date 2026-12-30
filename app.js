@@ -872,7 +872,6 @@ async function renderHighResReadingSheetBlob(recordData) {
     const flows = Array.isArray(d.flows) ? d.flows : [];
     const notesStr = (d.notes && String(d.notes).trim() !== '') ? String(d.notes).trim() : 'لا توجد ملاحظات مسجلة.';
 
-    // 1. بوكس التاريخ
     {
         const cfg = effLayout.dateShift;
         const x = (cfg.x / 100) * canvasW;
@@ -888,7 +887,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    // 2. بوكس القراءات (الجدول)
     const eqCfg = effLayout.equipment;
     const eqX = (eqCfg.x / 100) * canvasW;
     const eqY = (eqCfg.y / 100) * canvasH;
@@ -937,7 +935,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         });
     }
 
-    // 3. الخطوط والسولارات
     {
         let x = eqX;
         let y = eqY;
@@ -1025,7 +1022,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         drawSolarBlock('Solar B', d.solarB, solarBH);
     }
 
-    // 4. بوكس النتائج الحسابية
     {
         const cfg = effLayout.results;
         const x = (cfg.x / 100) * canvasW;
@@ -1044,7 +1040,6 @@ async function renderHighResReadingSheetBlob(recordData) {
         ctx.restore();
     }
 
-    // 5. بوكس الملاحظات (مطابق لموقع ومحاذاة المعاينة)
     {
         const cfg = effLayout.notes;
         const anchorX = (cfg.x / 100) * canvasW;
@@ -2807,8 +2802,7 @@ async function flushLiveShiftToFirestore(dateKey, data) {
         );
         await activeRef.set(merged, { merge: true });
 
-        // مزامنة لحظية فورية مع سجل الأرشيف لنفس اليوم بدون مسح أي ساعة ممتلئة
-        if (hasAnyShiftEntry(merged)) {
+        if (hasAnyShiftEntry(merged) && merged.total && merged.total !== '-') {
             await upsertArchiveRecordByDate({
                 ...merged,
                 liveSyncedAt: new Date().toISOString()
@@ -3201,8 +3195,8 @@ function buildArchiveDayCardElement(d) {
     card.className = 'archive-card';
     card.innerHTML = `
         <h4><i class="fa-solid fa-calendar-check" style="color:#0d9488; margin-left:6px;"></i> تاريخ الوردية: <span dir="ltr" style="unicode-bidi:isolate;">${d.date}</span></h4>
-        <p><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
-        <p><strong>MMSCF/DAY:</strong> ${resolveMmscfDisplayValue(d)}</p>
+        <p dir="ltr" style="text-align:left; unicode-bidi:isolate;"><strong>TOTAL:</strong> ${formatTotalWithUnit(d.total)}</p>
+        <p dir="ltr" style="text-align:left; unicode-bidi:isolate;"><strong>MMSCF/DAY:</strong> ${resolveMmscfDisplayValue(d)}</p>
     `;
     card.onclick = () => showArchiveDetailModal(d);
     return card;
@@ -3360,6 +3354,49 @@ function renderArchiveSectionContent() {
     }
 }
 
+async function cleanupDuplicateArchiveDocsOnce(records) {
+    if (!hasAdminPanelAccess(currentEmployee)) return;
+    if (safeLocalStorageGet('archive_dedup_done_v1') === '1') return;
+
+    const grouped = new Map();
+    records.forEach(r => {
+        const key = normalizeToIsoDateStr(r.date);
+        if (!key) return;
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(r);
+    });
+
+    const batch = db.batch();
+    let ops = 0;
+
+    for (const [dateKey, list] of grouped.entries()) {
+        if (list.length <= 1 && list.every(x => x.id === dateKey)) continue;
+
+        let merged = { date: dateKey };
+        list.forEach(item => {
+            merged = normalizeShiftRecordBeforeSave(merged, item);
+        });
+
+        const canonicalRef = db.collection("shift_archive_gas").doc(dateKey);
+        const cleanPayload = { ...merged };
+        delete cleanPayload.id;
+        batch.set(canonicalRef, cleanPayload, { merge: true });
+        ops++;
+
+        list.forEach(item => {
+            if (item.id && item.id !== dateKey) {
+                batch.delete(db.collection("shift_archive_gas").doc(item.id));
+                ops++;
+            }
+        });
+    }
+
+    if (ops > 0) {
+        await batch.commit().catch(err => console.warn("Dedup note:", err.message));
+    }
+    safeLocalStorageSet('archive_dedup_done_v1', '1');
+}
+
 async function openArchiveSection() {
     await checkAndRunAutoArchiveAt630();
     selectedCompletedMonthKey = null;
@@ -3369,13 +3406,31 @@ async function openArchiveSection() {
     const container = document.getElementById('archive-records-container');
     container.innerHTML = '<p style="text-align: center; color: #64748b; font-size: 13px;">جاري جلب الأرشيف وملفات الأشهر...</p>';
     await ensureFirebaseSession();
+
     db.collection("shift_archive_gas").get()
-        .then(snapshot => {
-            archiveRecordsCache = [];
+        .then(async snapshot => {
+            const rawList = [];
             snapshot.forEach(doc => {
-                archiveRecordsCache.push({ id: doc.id, ...doc.data() });
+                rawList.push({ id: doc.id, ...doc.data() });
             });
-            archiveRecordsCache.sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
+
+            await cleanupDuplicateArchiveDocsOnce(rawList);
+
+            const byDate = new Map();
+            rawList.forEach(rec => {
+                const key = normalizeToIsoDateStr(rec.date) || rec.id;
+                if (!byDate.has(key)) {
+                    byDate.set(key, { ...rec, date: key });
+                } else {
+                    const prev = byDate.get(key);
+                    const merged = normalizeShiftRecordBeforeSave(prev, rec);
+                    byDate.set(key, { ...prev, ...merged, id: key });
+                }
+            });
+
+            archiveRecordsCache = Array.from(byDate.values())
+                .sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
+
             renderArchiveSectionContent();
         })
         .catch(err => {
@@ -3679,7 +3734,7 @@ function renderArchiveReadOnlyView(d) {
     });
 
     html += `
-        <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:right;">
+        <div style="margin-top:10px; background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #22c55e; text-align:left;" dir="ltr">
             <p style="color:#15803d; font-weight:900;">TOTAL: ${formatTotalWithUnit(d.total)}</p>
             <p style="color:#15803d; font-weight:900;">MMSCF/DAY: ${resolveMmscfDisplayValue(d)}</p>
         </div>
