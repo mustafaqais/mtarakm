@@ -1666,6 +1666,8 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
 
     if (hasAnyShiftEntry(dataToArchive)) {
         dataToArchive.archivedAt = new Date().toISOString();
+        dataToArchive.shiftStatus = 'archived';
+        dataToArchive.isLockedInArchive = true;
         if (!dataToArchive.recordedBy) {
             dataToArchive.recordedBy = dataToArchive.updatedBy || (currentEmployee ? currentEmployee.name : 'تلقائي');
         }
@@ -2859,18 +2861,31 @@ async function flushLiveShiftToFirestore(dateKey, data) {
     return enqueueInstantFirestoreWrite(async () => {
         await ensureFirebaseSession();
         const activeRef = db.collection("active_shift_gas").doc(dateKey);
-        const snap = await activeRef.get().catch(() => null);
-        const merged = normalizeShiftRecordBeforeSave(
-            { ...data, date: dateKey },
-            snap && snap.exists ? snap.data() : null
-        );
-        await activeRef.set(merged, { merge: true });
+        const archiveRef = db.collection("shift_archive_gas").doc(dateKey);
 
-        if (hasAnyShiftEntry(merged) && merged.total && merged.total !== '-') {
-            await upsertArchiveRecordByDate({
-                ...merged,
+        const archiveSnap = await archiveRef.get().catch(() => null);
+        const existingArchive = (archiveSnap && archiveSnap.exists) ? archiveSnap.data() : null;
+
+        // بعد إغلاق الوردية عند 6:30 صباحاً لا يُسمح بتحديثها تلقائياً لغير المؤسس ومسؤول الشعبة
+        if (existingArchive && existingArchive.isLockedInArchive === true && !hasAdminPanelAccess(currentEmployee)) {
+            return;
+        }
+
+        const payload = {
+            ...data,
+            date: dateKey
+        };
+        delete payload.id;
+
+        await activeRef.set(payload, { merge: true });
+
+        if (hasAnyShiftEntry(payload)) {
+            await archiveRef.set({
+                ...payload,
+                shiftStatus: 'active',
+                isLockedInArchive: false,
                 liveSyncedAt: new Date().toISOString()
-            });
+            }, { merge: true });
         }
     });
 }
@@ -3652,6 +3667,8 @@ async function saveBackfillArchiveRecord() {
         date: isoDate,
         dutyShift: getDutyShiftNumberForDate(isoDate),
         source: 'manual_backfill',
+        shiftStatus: 'archived',
+        isLockedInArchive: true,
         recordedBy: editorName,
         updatedBy: editorName,
         archivedAt: new Date().toISOString(),
@@ -3678,10 +3695,10 @@ async function saveBackfillArchiveRecord() {
     };
 
     try {
-        await upsertArchiveRecordByDate(recordData);
+        await db.collection("shift_archive_gas").doc(isoDate).set(recordData);
         const idx = archiveRecordsCache.findIndex(r => normalizeToIsoDateStr(r.date) === isoDate);
-        if (idx !== -1) archiveRecordsCache[idx] = { ...archiveRecordsCache[idx], ...recordData };
-        else archiveRecordsCache.push(recordData);
+        if (idx !== -1) archiveRecordsCache[idx] = { ...recordData, id: isoDate };
+        else archiveRecordsCache.push({ ...recordData, id: isoDate });
         archiveRecordsCache.sort((a, b) => getSortableDateTimestamp(b.date) - getSortableDateTimestamp(a.date));
         renderArchiveSectionContent();
         closeBackfillArchiveModal();
@@ -3765,10 +3782,12 @@ function recalculateArchiveEditTotals() {
 function renderArchiveReadOnlyView(d) {
     const detailsContainer = document.getElementById('modal-content-details');
     const canEditArchive = hasAdminPanelAccess(currentEmployee);
+    const isLocked = d && d.isLockedInArchive === true;
 
     let html = `
         <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
-            <p><strong>كابسة القطري:</strong> ${formatStatusBadgeHtml(d.qutry === 'on')}</p>
+            <p><strong>حالة الوردية:</strong> ${isLocked ? 'مؤرشفة ومغلقة (6:30 صباحاً)' : 'نشطة (متزامنة مع قراءات اليوم)'}</p>
+            <p style="margin-top:4px;"><strong>كابسة القطري:</strong> ${formatStatusBadgeHtml(d.qutry === 'on')}</p>
             <p style="margin-top:4px;"><strong>الخط الوطني:</strong> ${d.national || '-'}</p>
             <p><strong>الخط الإيراني:</strong> ${d.iranian || '-'}</p>
             <div style="margin-top:8px;">${buildSolarUnitHtml('Solar A', d.solarA)}</div>
@@ -3993,24 +4012,28 @@ async function saveArchiveRecordChanges() {
 
     await ensureFirebaseSession();
     try {
-        if (d.date) {
-            await upsertArchiveRecordByDate(payloadToSave);
-        } else if (d.id) {
-            await db.collection("shift_archive_gas").doc(d.id).set(payloadToSave, { merge: true });
+        const targetDocId = d.date ? String(d.date).trim() : d.id;
+        // كتابة مباشرة بدون دمج مصفوفات قديمة حتى يثبت المسح والتعديل فوراً
+        await db.collection("shift_archive_gas").doc(targetDocId).set(payloadToSave);
+
+        // إذا كان السجل المعدّل يخص الوردية النشطة اليوم، نحدّثها أيضاً
+        if (d.date && String(d.date).trim() === getActiveShiftDateKey()) {
+            await db.collection("active_shift_gas").doc(targetDocId).set(payloadToSave);
+            safeLocalStorageSet('shift_data_gas_' + targetDocId, JSON.stringify(payloadToSave));
         }
 
         const cacheIdx = archiveRecordsCache.findIndex(item =>
             (d.id && item.id === d.id) || (d.date && item.date === d.date)
         );
         if (cacheIdx !== -1) {
-            archiveRecordsCache[cacheIdx] = { ...archiveRecordsCache[cacheIdx], ...updatedRecord };
+            archiveRecordsCache[cacheIdx] = { ...updatedRecord, id: targetDocId };
         }
         renderArchiveSectionContent();
 
-        activeArchiveRecordForPrint = updatedRecord;
-        activeSheetRecordForExport = updatedRecord;
+        activeArchiveRecordForPrint = { ...updatedRecord, id: targetDocId };
+        activeSheetRecordForExport = { ...updatedRecord, id: targetDocId };
         isEditingArchiveRecord = false;
-        renderArchiveReadOnlyView(updatedRecord);
+        renderArchiveReadOnlyView(activeArchiveRecordForPrint);
         alert('✅ تم حفظ التعديلات على بيانات الوردية وتحديث المجاميع بنجاح.');
     } catch (err) {
         alert('❌ تعذر حفظ التعديلات: ' + err.message);
