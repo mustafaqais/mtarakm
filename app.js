@@ -1662,9 +1662,12 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
     const remoteData = (shiftDocSnap && shiftDocSnap.exists) ? { ...shiftDocSnap.data(), date: shiftKeyToArchive } : null;
     const localData = fallbackLocalData ? { ...fallbackLocalData, date: shiftKeyToArchive } : null;
 
-    const dataToArchive = normalizeShiftRecordBeforeSave(remoteData || {}, localData || {});
+    // نعتمد بيانات الوردية النشطة كمرجع أساسي ولا ندمج كاش محلي فوقها إذا كانت موجودة
+    const dataToArchive = remoteData
+        ? normalizeShiftRecordBeforeSave(remoteData, null)
+        : (localData ? normalizeShiftRecordBeforeSave(localData, null) : null);
 
-    if (hasAnyShiftEntry(dataToArchive)) {
+    if (dataToArchive && hasAnyShiftEntry(dataToArchive)) {
         dataToArchive.archivedAt = new Date().toISOString();
         dataToArchive.shiftStatus = 'archived';
         dataToArchive.isLockedInArchive = true;
@@ -1674,7 +1677,9 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
         await upsertArchiveRecordByDate(dataToArchive);
     }
 
-    await db.collection("active_shift_gas").doc(shiftKeyToArchive).delete().catch(() => {});
+    if (remoteData) {
+        await db.collection("active_shift_gas").doc(shiftKeyToArchive).delete().catch(() => {});
+    }
     safeLocalStorageRemove('shift_data_gas_' + shiftKeyToArchive);
 }
 
@@ -1688,29 +1693,21 @@ async function checkAndRunAutoArchiveAt630() {
     const currentShiftKey = getActiveShiftDateKey(now);
     const lastAutoArchivedForKey = safeLocalStorageGet('last_auto_archived_shift_key');
     const prevShiftKey = getPreviousShiftDateKey(currentShiftKey);
-    const localPrevDataRaw = safeLocalStorageGet('shift_data_gas_' + prevShiftKey);
 
-    let prevDocExists = false;
-    if (lastAutoArchivedForKey !== currentShiftKey) {
-        await ensureFirebaseSession();
-        try {
-            const prevSnap = await db.collection("active_shift_gas").doc(prevShiftKey).get({ source: 'server' });
-            prevDocExists = prevSnap && prevSnap.exists;
-        } catch (e) {
-            const prevSnap = await db.collection("active_shift_gas").doc(prevShiftKey).get();
-            prevDocExists = prevSnap && prevSnap.exists;
-        }
+    await ensureFirebaseSession();
+    let prevDocSnap = null;
+    try {
+        prevDocSnap = await db.collection("active_shift_gas").doc(prevShiftKey).get({ source: 'server' });
+    } catch (e) {
+        prevDocSnap = await db.collection("active_shift_gas").doc(prevShiftKey).get().catch(() => null);
     }
 
-    if (lastAutoArchivedForKey !== currentShiftKey || prevDocExists || localPrevDataRaw) {
+    const prevDocExists = Boolean(prevDocSnap && prevDocSnap.exists && hasAnyShiftEntry(prevDocSnap.data()));
+
+    if (prevDocExists) {
         isAutoArchivingInProgress = true;
         try {
-            let localPrevData = null;
-            if (localPrevDataRaw) {
-                try { localPrevData = JSON.parse(localPrevDataRaw); } catch (e) {}
-            }
-
-            await archiveShiftKeyDirectly(prevShiftKey, localPrevData);
+            await archiveShiftKeyDirectly(prevShiftKey, null);
             safeLocalStorageSet('last_auto_archived_shift_key', currentShiftKey);
 
             if (activeWatchedDateKey && activeWatchedDateKey !== currentShiftKey) {
@@ -1743,6 +1740,8 @@ async function checkAndRunAutoArchiveAt630() {
         } finally {
             isAutoArchivingInProgress = false;
         }
+    } else if (lastAutoArchivedForKey !== currentShiftKey) {
+        safeLocalStorageSet('last_auto_archived_shift_key', currentShiftKey);
     }
 }
 
@@ -2861,32 +2860,12 @@ async function flushLiveShiftToFirestore(dateKey, data) {
     return enqueueInstantFirestoreWrite(async () => {
         await ensureFirebaseSession();
         const activeRef = db.collection("active_shift_gas").doc(dateKey);
-        const archiveRef = db.collection("shift_archive_gas").doc(dateKey);
-
-        const archiveSnap = await archiveRef.get().catch(() => null);
-        const existingArchive = (archiveSnap && archiveSnap.exists) ? archiveSnap.data() : null;
-
-        // بعد إغلاق الوردية عند 6:30 صباحاً لا يُسمح بتحديثها تلقائياً لغير المؤسس ومسؤول الشعبة
-        if (existingArchive && existingArchive.isLockedInArchive === true && !hasAdminPanelAccess(currentEmployee)) {
-            return;
-        }
-
         const payload = {
             ...data,
             date: dateKey
         };
         delete payload.id;
-
         await activeRef.set(payload, { merge: true });
-
-        if (hasAnyShiftEntry(payload)) {
-            await archiveRef.set({
-                ...payload,
-                shiftStatus: 'active',
-                isLockedInArchive: false,
-                liveSyncedAt: new Date().toISOString()
-            }, { merge: true });
-        }
     });
 }
 
@@ -3786,7 +3765,7 @@ function renderArchiveReadOnlyView(d) {
 
     let html = `
         <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #cbd5e1;">
-            <p><strong>حالة الوردية:</strong> ${isLocked ? 'مؤرشفة ومغلقة (6:30 صباحاً)' : 'نشطة (متزامنة مع قراءات اليوم)'}</p>
+            <p><strong>حالة الوردية:</strong> ${isLocked ? 'مؤرشفة ومغلقة (6:30 صباحاً)' : 'سجل محفوظ في الأرشيف'}</p>
             <p style="margin-top:4px;"><strong>كابسة القطري:</strong> ${formatStatusBadgeHtml(d.qutry === 'on')}</p>
             <p style="margin-top:4px;"><strong>الخط الوطني:</strong> ${d.national || '-'}</p>
             <p><strong>الخط الإيراني:</strong> ${d.iranian || '-'}</p>
@@ -4013,10 +3992,8 @@ async function saveArchiveRecordChanges() {
     await ensureFirebaseSession();
     try {
         const targetDocId = d.date ? String(d.date).trim() : d.id;
-        // كتابة مباشرة بدون دمج مصفوفات قديمة حتى يثبت المسح والتعديل فوراً
         await db.collection("shift_archive_gas").doc(targetDocId).set(payloadToSave);
 
-        // إذا كان السجل المعدّل يخص الوردية النشطة اليوم، نحدّثها أيضاً
         if (d.date && String(d.date).trim() === getActiveShiftDateKey()) {
             await db.collection("active_shift_gas").doc(targetDocId).set(payloadToSave);
             safeLocalStorageSet('shift_data_gas_' + targetDocId, JSON.stringify(payloadToSave));
