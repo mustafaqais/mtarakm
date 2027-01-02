@@ -192,7 +192,7 @@ function ensureJobNumberPromptModalExists() {
                 </div>
             </div>
             <p style="margin:0 0 12px; font-size:13px; line-height:1.7; color:#334155; font-weight:700;">
-                يرجى إدخال <strong>رقمك الوظيفي الخاص بك</strong> ليتم تثبيته في بطاقتك لدى المؤسس ومسؤول الشعبة.
+                يرجى إدخال <strong>رقمك الوظيفي الخاص بك</strong> ليتم تثبيته في بطاقتك لدى الاداره. 
             </p>
             <input type="text" id="required-job-number-input" placeholder="أدخل رقمك الوظيفي" dir="ltr"
                 style="width:100%; box-sizing:border-box; padding:12px 14px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:15px; font-weight:900; text-align:center; outline:none; color:#0f172a; margin-bottom:10px;">
