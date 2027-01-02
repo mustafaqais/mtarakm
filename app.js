@@ -143,12 +143,217 @@ function normalizePhoneKey(phone) {
     return String(phone || '').replace(/\D+/g, '');
 }
 
+/* ===================================================
+   أدوات والنافذة الإجبارية للرقم الوظيفي (Job Number)
+   =================================================== */
+function normalizeJobNumber(val) {
+    return String(val || '')
+        .replace(/\s+/g, '')
+        .trim()
+        .toUpperCase();
+}
+
+async function isJobNumberTaken(jobNumber, excludeDocId = null) {
+    const clean = normalizeJobNumber(jobNumber);
+    if (!clean) return false;
+    await ensureFirebaseSession();
+    try {
+        const snap = await db.collection("employees_gas").get();
+        let takenBy = null;
+        snap.forEach(doc => {
+            if (excludeDocId && doc.id === excludeDocId) return;
+            const d = doc.data() || {};
+            if (normalizeJobNumber(d.jobNumber) === clean) {
+                takenBy = d.name || doc.id;
+            }
+        });
+        return takenBy;
+    } catch (err) {
+        console.warn("Job number check warning:", err.message);
+        return false;
+    }
+}
+
+function ensureJobNumberPromptModalExists() {
+    if (document.getElementById('jobNumberRequiredModal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'jobNumberRequiredModal';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.82); backdrop-filter:blur(4px); z-index:99999; display:none; align-items:center; justify-content:center; padding:16px; direction:rtl;';
+    modal.innerHTML = `
+        <div style="width:100%; max-width:420px; background:#ffffff; border-radius:18px; padding:22px 18px; box-shadow:0 20px 50px rgba(0,0,0,0.35); text-align:right; font-family:'Cairo',sans-serif;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+                <div style="width:42px; height:42px; border-radius:12px; background:#ccfbf1; color:#0f766e; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
+                    <i class="fa-solid fa-id-badge"></i>
+                </div>
+                <div>
+                    <h3 style="margin:0; font-size:16px; font-weight:900; color:#0f172a;">إدخال الرقم الوظيفي</h3>
+                    <div style="font-size:12px; font-weight:700; color:#64748b;">مطلوب لمرة واحدة لتحديث بطاقتك</div>
+                </div>
+            </div>
+            <p style="margin:0 0 12px; font-size:13px; line-height:1.7; color:#334155; font-weight:700;">
+                يرجى إدخال <strong>رقمك الوظيفي الخاص بك</strong> ليتم تثبيته في بطاقتك لدى المؤسس ومسؤول الشعبة.
+            </p>
+            <input type="text" id="required-job-number-input" placeholder="أدخل رقمك الوظيفي" dir="ltr"
+                style="width:100%; box-sizing:border-box; padding:12px 14px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:15px; font-weight:900; text-align:center; outline:none; color:#0f172a; margin-bottom:10px;">
+            <div id="required-job-number-error" style="display:none; color:#dc2626; font-size:12px; font-weight:800; margin-bottom:10px;"></div>
+            <button type="button" id="required-job-number-save-btn" onclick="submitRequiredJobNumber()"
+                style="width:100%; background:#0f766e; color:#ffffff; border:none; border-radius:12px; padding:12px; font-size:14px; font-weight:900; cursor:pointer; font-family:'Cairo',sans-serif;">
+                موافق وحفظ الرقم الوظيفي
+            </button>
+            <div style="margin-top:8px; font-size:11.5px; color:#64748b; text-align:center; font-weight:700;">
+                بعد الحفظ النهائي لا يمكن التعديل إلا من قبل الإدارة
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+}
+
+function checkAndPromptJobNumberIfNeeded() {
+    if (!currentEmployee) return;
+    if (isFounderUser(currentEmployee)) return;
+    if (!currentEmployee.id) return;
+
+    const existingJob = normalizeJobNumber(currentEmployee.jobNumber);
+    const modal = document.getElementById('jobNumberRequiredModal');
+
+    if (existingJob) {
+        if (modal) modal.style.display = 'none';
+        return;
+    }
+
+    ensureJobNumberPromptModalExists();
+    const targetModal = document.getElementById('jobNumberRequiredModal');
+    const errEl = document.getElementById('required-job-number-error');
+    const inputEl = document.getElementById('required-job-number-input');
+    if (errEl) {
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+    }
+    if (inputEl) inputEl.value = '';
+    if (targetModal) targetModal.style.display = 'flex';
+}
+
+async function submitRequiredJobNumber() {
+    if (!currentEmployee || !currentEmployee.id) return;
+
+    const inputEl = document.getElementById('required-job-number-input');
+    const errEl = document.getElementById('required-job-number-error');
+    const btn = document.getElementById('required-job-number-save-btn');
+    const rawVal = inputEl ? inputEl.value : '';
+    const cleanJob = normalizeJobNumber(rawVal);
+
+    const showErr = (msg) => {
+        if (errEl) {
+            errEl.textContent = msg;
+            errEl.style.display = 'block';
+        } else {
+            alert(msg);
+        }
+    };
+
+    if (!cleanJob || cleanJob.length < 2) {
+        showErr('⚠️ يرجى إدخال رقم وظيفي صحيح.');
+        return;
+    }
+
+    if (errEl) errEl.style.display = 'none';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ جاري التحقق...';
+    }
+
+    const takenBy = await isJobNumberTaken(cleanJob, currentEmployee.id);
+    if (takenBy) {
+        showErr(`⚠️ هذا الرقم الوظيفي مسجل مسبقاً باسم موظف آخر (${takenBy}).`);
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'موافق وحفظ الرقم الوظيفي';
+        }
+        return;
+    }
+
+    const confirmed = confirm(
+        `تأكد من رقمك الوظيفي: (${cleanJob})\nلا يمكن تعديله لاحقاً إلا من قبل الإدارة.\nهل تريد الحفظ النهائي؟`
+    );
+    if (!confirmed) {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'موافق وحفظ الرقم الوظيفي';
+        }
+        return;
+    }
+
+    try {
+        await ensureFirebaseSession();
+        await db.collection("employees_gas").doc(currentEmployee.id).update({
+            jobNumber: cleanJob,
+            jobNumberUpdatedAt: new Date().toISOString()
+        });
+
+        currentEmployee.jobNumber = cleanJob;
+        safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+
+        const modal = document.getElementById('jobNumberRequiredModal');
+        if (modal) modal.style.display = 'none';
+        alert(`✅ تم حفظ رقمك الوظيفي (${cleanJob}) بنجاح.`);
+    } catch (err) {
+        showErr('❌ تعذر حفظ الرقم الوظيفي: ' + err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'موافق وحفظ الرقم الوظيفي';
+        }
+    }
+}
+
+async function editEmployeeJobNumber(empId) {
+    if (!hasAdminPanelAccess(currentEmployee)) {
+        alert('⚠️ تعديل الرقم الوظيفي متاح للمؤسس ومسؤول شعبة GTU فقط.');
+        return;
+    }
+    const emp = founderEmployeesCache.find(e => e.id === empId);
+    if (!emp) return;
+
+    const currentJob = normalizeJobNumber(emp.jobNumber);
+    const input = prompt(`أدخل الرقم الوظيفي للموظف (${emp.name}):`, currentJob);
+    if (input === null) return;
+
+    const cleanJob = normalizeJobNumber(input);
+    if (!cleanJob || cleanJob.length < 2) {
+        alert('⚠️ يرجى إدخال رقم وظيفي صحيح.');
+        return;
+    }
+
+    const takenBy = await isJobNumberTaken(cleanJob, emp.id);
+    if (takenBy) {
+        alert(`⚠️ هذا الرقم الوظيفي مسجل مسبقاً باسم (${takenBy}).`);
+        return;
+    }
+
+    await ensureFirebaseSession();
+    db.collection("employees_gas").doc(emp.id).update({
+        jobNumber: cleanJob,
+        jobNumberUpdatedAt: new Date().toISOString()
+    })
+        .then(() => {
+            emp.jobNumber = cleanJob;
+            if (currentEmployee && currentEmployee.id === emp.id) {
+                currentEmployee.jobNumber = cleanJob;
+                safeLocalStorageSet('active_employee_session_gas', JSON.stringify(currentEmployee));
+            }
+            renderFounderEmployeesByActiveTab();
+            alert(`✅ تم تحديث الرقم الوظيفي للموظف (${emp.name}) إلى (${cleanJob}).`);
+        })
+        .catch(err => alert('❌ خطأ في حفظ الرقم الوظيفي: ' + err.message));
+}
+
 function dedupeEmployeesList(list) {
     const rank = { approved: 3, pending: 2, rejected: 1 };
     const map = new Map();
 
     list.forEach((emp) => {
-        const key = normalizePhoneKey(emp.phone) || String(emp.name || '').trim().toLowerCase();
+        const key = normalizeJobNumber(emp.jobNumber) || normalizePhoneKey(emp.phone) || String(emp.name || '').trim().toLowerCase();
         if (!key) {
             map.set(emp.id, emp);
             return;
@@ -1662,7 +1867,6 @@ async function archiveShiftKeyDirectly(shiftKeyToArchive, fallbackLocalData = nu
     const remoteData = (shiftDocSnap && shiftDocSnap.exists) ? { ...shiftDocSnap.data(), date: shiftKeyToArchive } : null;
     const localData = fallbackLocalData ? { ...fallbackLocalData, date: shiftKeyToArchive } : null;
 
-    // نعتمد بيانات الوردية النشطة كمرجع أساسي ولا ندمج كاش محلي فوقها إذا كانت موجودة
     const dataToArchive = remoteData
         ? normalizeShiftRecordBeforeSave(remoteData, null)
         : (localData ? normalizeShiftRecordBeforeSave(localData, null) : null);
@@ -1936,6 +2140,7 @@ async function checkUserRoleAndRedirect() {
         }).catch(err => console.warn("Admin count warning:", err.message));
     }
     switchTab('dashboard-section');
+    checkAndPromptJobNumberIfNeeded();
 }
 
 async function handleLogin(e) {
@@ -2023,6 +2228,8 @@ async function handleRegister(e) {
     e.preventDefault();
     const name = document.getElementById('reg-name').value.trim();
     const title = document.getElementById('reg-title').value.trim();
+    const jobNumberInput = document.getElementById('reg-job-number');
+    const jobNumber = normalizeJobNumber(jobNumberInput ? jobNumberInput.value : '');
     const shiftGroup = 1;
     const phone = document.getElementById('reg-phone').value.trim();
     const pass = document.getElementById('reg-pass').value.trim();
@@ -2031,6 +2238,11 @@ async function handleRegister(e) {
 
     if (name.split(' ').length < 3) {
         alert('⚠️ يرجى إدخال الاسم الكامل بدقة.');
+        return;
+    }
+
+    if (!jobNumber || jobNumber.length < 2) {
+        alert('⚠️ يرجى إدخال الرقم الوظيفي الخاص بك.');
         return;
     }
 
@@ -2067,8 +2279,16 @@ async function handleRegister(e) {
             submitBtn.textContent = 'إرسال طلب الانضمام';
             return;
         }
+
+        const takenBy = await isJobNumberTaken(jobNumber);
+        if (takenBy) {
+            alert(`⚠️ الرقم الوظيفي (${jobNumber}) مسجل مسبقاً لموظف آخر (${takenBy}).`);
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'إرسال طلب الانضمام';
+            return;
+        }
     } catch (checkErr) {
-        alert('❌ خطأ في التحقق من رقم الهاتف: ' + checkErr.message);
+        alert('❌ خطأ في التحقق من البيانات: ' + checkErr.message);
         submitBtn.disabled = false;
         submitBtn.textContent = 'إرسال طلب الانضمام';
         return;
@@ -2101,6 +2321,7 @@ async function handleRegister(e) {
             const newEmployee = {
                 name: name,
                 title: title,
+                jobNumber: jobNumber,
                 shiftGroup: shiftGroup,
                 staffCategory: 'shift',
                 isGovernorateStaff: false,
@@ -2141,6 +2362,8 @@ function logout() {
         navigator.geolocation.clearWatch(geoWatchId);
         geoWatchId = null;
     }
+    const jobModal = document.getElementById('jobNumberRequiredModal');
+    if (jobModal) jobModal.style.display = 'none';
     safeLocalStorageRemove('active_employee_session_gas');
     currentEmployee = null;
     renderDashboardPinnedImageUI(currentPinnedHeaderImage);
@@ -2179,6 +2402,9 @@ function openEmployeeActionMenu(event, empId) {
 
     titleEl.innerHTML = `<i class="fa-solid fa-user-gear" style="color:#0d9488; margin-left:6px;"></i> خيارات: ${emp.name}`;
     itemsEl.innerHTML = `
+        <button type="button" class="emp-menu-item" style="color:#0f766e;" onclick="closeEmployeeActionMenu(); editEmployeeJobNumber('${emp.id}')">
+            <i class="fa-solid fa-id-badge"></i> تعديل / إضافة الرقم الوظيفي
+        </button>
         ${isApproved ? `
             <button type="button" class="emp-menu-item" style="color:#0284c7;" onclick="closeEmployeeActionMenu(); openShiftGroupModal('${emp.id}')">
                 <i class="fa-solid fa-right-left"></i> نقل / تحديد الوجبة
@@ -2377,6 +2603,10 @@ function renderFounderEmployeesByActiveTab() {
         const statusLabel = isApproved ? 'مقبول ومفعل' : (isPending ? 'طلب جديد بانتظار القرار' : 'مرفوض');
         const borderColor = isSiteMgmt ? '#0f766e' : (isGov ? '#7e22ce' : (isApproved ? '#22c55e' : (isPending ? '#f59e0b' : '#ef4444')));
         const shiftNum = Number(u.shiftGroup || 1);
+        const jobNumberVal = normalizeJobNumber(u.jobNumber);
+        const jobNumberHtml = jobNumberVal
+            ? `<span dir="ltr" style="font-weight:900; color:#0f766e;">${jobNumberVal}</span>`
+            : `<span style="color:#d97706; font-weight:800;">غير مدخل بعد</span>`;
 
         let categoryBadgeHtml = '';
         if (isSiteMgmt) {
@@ -2403,7 +2633,8 @@ function renderFounderEmployeesByActiveTab() {
                         </button>
                     </div>
                 </div>
-                <p style="margin-top:6px;"><strong>العنوان الوظيفي:</strong> ${u.title || '-'}</p>
+                <p style="margin-top:6px;"><strong>الرقم الوظيفي:</strong> ${jobNumberHtml}</p>
+                <p><strong>العنوان الوظيفي:</strong> ${u.title || '-'}</p>
                 <p><strong>رقم الهاتف:</strong> <span dir="ltr">${u.phone}</span></p>
                 <p><strong>الحالة:</strong> <span style="color: ${statusColor}; font-weight: 800;">${statusLabel}</span></p>
             </div>
